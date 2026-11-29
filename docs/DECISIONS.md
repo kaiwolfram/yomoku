@@ -108,7 +108,11 @@ verification limits.
 
 ## Backup scope
 
-Manual encrypted backup and restore are deferred to a future release. Android
+Manual backups are password-free and contain one compact SQLite snapshot. The
+`.yomoku-backup` v1 format starts with `YOMOKUDB`, a little-endian `u16` version,
+and a little-endian `u64` SQLite byte length. It ends with the SHA-256 digest
+of the SQLite payload. Import validates and migrates in private staging, then
+uses SQLite’s Backup API to replace the live database after confirmation. Android
 cloud backup and device transfer exclude app data.
 
 ## Dependencies and builds

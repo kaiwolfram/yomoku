@@ -381,6 +381,8 @@ pub struct ViewModel {
     pub library_delete_error: Option<DocumentError>,
     pub library_rename: Option<LibraryRenameState>,
     pub storage_busy: bool,
+    /// Includes writes that use independent slots or can enqueue another save on completion.
+    pub backup_storage_busy: bool,
     pub document_error: Option<DocumentError>,
     pub content_route: ContentRoute,
     pub reader: Option<ReaderPage>,
@@ -1112,6 +1114,9 @@ impl App for Yomoku {
             library_delete_error: model.library_delete_error,
             library_rename: model.library_rename.clone(),
             storage_busy: model.storage_busy(),
+            backup_storage_busy: !model.can_start_document_storage()
+                || model.statistics_preference_request.is_some()
+                || model.anki_settings.phase == crate::anki::AnkiSettingsPhase::Saving,
             document_error: model.file_import_error.or(model.document_error),
             content_route: model.content_route,
             reader: model.reader.clone(),

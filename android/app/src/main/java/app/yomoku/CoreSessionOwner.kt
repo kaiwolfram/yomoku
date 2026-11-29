@@ -2,6 +2,10 @@ package app.yomoku
 
 import android.app.Application
 import android.app.NotificationManager
+import android.content.Intent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -12,7 +16,7 @@ import java.nio.file.Files
 internal class CoreSessionOwner
 private constructor(
     application: Application,
-    isolatedDirectory: File?,
+    private val isolatedDirectory: File?,
 ) : AndroidViewModel(application) {
     companion object {
         const val ISOLATED_DATABASE = "app.yomoku.test.ISOLATED_DATABASE"
@@ -32,14 +36,54 @@ private constructor(
     var activityVisible = false
         private set
 
+    private var ankiLauncher: ((Intent) -> Unit)? = null
+
     fun setForeground(visible: Boolean) {
         activityVisible = visible
         session.setForeground(visible)
     }
 
     val importBookRequest = ImportBookRequest()
-    val session =
-        CoreSession(
+    private var appSession by mutableStateOf(createSession(application))
+    val session: CoreSession
+        get() = appSession.core
+
+    val fileImports: FileImports
+        get() = appSession.imports
+
+    val backupActionsEnabled: Boolean
+        get() = !fileImports.active && importBookRequest.step == null && session.canStartBackup
+
+    val backups =
+        ManualBackups(
+            application.contentResolver,
+            File(application.noBackupFilesDir, "manual-backups"),
+            { session },
+            { backupActionsEnabled },
+            ::reloadAfterRestore,
+        )
+
+    fun setAnkiLauncher(launch: ((Intent) -> Unit)?) {
+        ankiLauncher = launch
+        if (launch == null) {
+            session.ankiBrowser.detach()
+        } else {
+            session.ankiBrowser.attach(launch)
+            session.refreshAnkiSetup()
+        }
+    }
+
+    private fun reloadAfterRestore() {
+        fileImports.close()
+        session.close()
+        appSession = createSession(getApplication())
+        session.setForeground(activityVisible)
+        ankiLauncher?.let(session.ankiBrowser::attach)
+    }
+
+    private fun createSession(application: Application): AppSession {
+        val core =
+            CoreSession(
                 File(isolatedDirectory ?: application.filesDir, "yomoku.sqlite3").absolutePath,
                 sudachiDictionaryProvider(application),
                 readAnkiPreflight = AnkiPreflightReader(AnkiProviderReader(application))::read,
@@ -52,27 +96,30 @@ private constructor(
                 resolveAnkiNotes = AnkiProviderReader(application)::existingNotesIntent,
                 resolveAnkiNote = AnkiProviderReader(application)::existingNoteIntent,
             )
-            .also { session ->
-                if (isolatedDirectory != null)
-                    session.onClosed = { isolatedDirectory.deleteRecursively() }
-            }
-    val fileImports: FileImports =
-        FileImports(
-            application.contentResolver,
-            session,
-            ImportNotifications(application, isActivityVisible = { activityVisible }) {
-                fileImports.cancel()
-            },
-            notificationsAvailable = {
-                val manager = application.getSystemService(NotificationManager::class.java)
-                manager.areNotificationsEnabled() &&
-                    manager.getNotificationChannel(ImportNotifications.CHANNEL)?.importance !=
-                        NotificationManager.IMPORTANCE_NONE
-            },
-        )
+        lateinit var imports: FileImports
+        imports =
+            FileImports(
+                application.contentResolver,
+                core,
+                ImportNotifications(application, isActivityVisible = { activityVisible }) {
+                    imports.cancel()
+                },
+                notificationsAvailable = {
+                    val manager = application.getSystemService(NotificationManager::class.java)
+                    manager.areNotificationsEnabled() &&
+                        manager.getNotificationChannel(ImportNotifications.CHANNEL)?.importance !=
+                            NotificationManager.IMPORTANCE_NONE
+                },
+            )
+        return AppSession(core, imports)
+    }
+
+    private data class AppSession(val core: CoreSession, val imports: FileImports)
 
     override fun onCleared() {
+        backups.close()
         fileImports.close()
+        if (isolatedDirectory != null) session.onClosed = { isolatedDirectory.deleteRecursively() }
         session.close()
     }
 }

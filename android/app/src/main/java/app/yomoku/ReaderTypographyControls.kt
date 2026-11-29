@@ -12,10 +12,15 @@ import androidx.compose.ui.unit.dp
 import app.yomoku.shared.*
 
 @Composable
-internal fun ReaderTypographyControls(view: ViewModel, dispatch: (Event) -> Unit) {
+internal fun ReaderTypographyControls(
+    view: ViewModel,
+    dispatch: (Event) -> Unit,
+    enabled: Boolean = true,
+) {
     val typography = view.readerTypography
     val typographyEnabled =
-        typography != null &&
+        enabled &&
+            typography != null &&
             !view.storageBusy &&
             !view.completionSavePending &&
             view.effectiveReaderStatus?.let { !it.busy && !it.pending } != false

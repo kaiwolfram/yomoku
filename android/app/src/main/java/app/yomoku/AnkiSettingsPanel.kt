@@ -58,6 +58,7 @@ internal fun AnkiSettingsPanel(
                     )
                 },
                 modifier = Modifier.testTag("anki_settings_load"),
+                enabled = !setupBusy,
             ) {
                 Text(
                     stringResource(

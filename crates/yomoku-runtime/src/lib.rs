@@ -8,10 +8,12 @@ use crux_core::{
 };
 use yomoku_core::app::{Effect, Yomoku};
 
+mod backup;
 mod epub_assets;
 mod storage;
 #[cfg(feature = "storage-measurements")]
 pub mod storage_measurements;
+pub use backup::{BackupError, BackupOperation};
 use storage::StorageEffects;
 pub use storage::WordDictionaryLoader;
 mod imports;

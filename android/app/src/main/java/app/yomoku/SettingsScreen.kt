@@ -28,8 +28,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.yomoku.shared.Event
@@ -43,6 +45,9 @@ internal fun SettingsScreen(
     ankiDecks: AnkiDeckDiscoveryState = AnkiDeckDiscoveryState.Unchecked,
     checkAnkiProvider: () -> Unit = {},
     ankiBrowser: AnkiNoteBrowser? = null,
+    backupActionsEnabled: Boolean = false,
+    runningBackup: BackupOperation? = null,
+    onBackupRequest: (BackupOperation) -> Unit = {},
 ) {
     var showNotices by rememberSaveable { mutableStateOf(false) }
     var showWordNotices by rememberSaveable { mutableStateOf(false) }
@@ -72,13 +77,16 @@ internal fun SettingsScreen(
         StorageStatus(view)
         ReaderSaveRetry(view, dispatch)
         if (view.pageLength == null && !view.storageBusy) {
-            TextButton(onClick = { dispatch(Event.RefreshLibrary) }) {
+            TextButton(
+                onClick = { dispatch(Event.RefreshLibrary) },
+                enabled = runningBackup == null,
+            ) {
                 Text(stringResource(R.string.retry))
             }
         }
         SettingsSectionHeading(stringResource(R.string.settings_reader), topSpacing = false)
         SettingsDescription(stringResource(R.string.reader_typography_description))
-        ReaderTypographyControls(view, dispatch)
+        ReaderTypographyControls(view, dispatch, enabled = runningBackup == null)
         Text(
             stringResource(R.string.page_length_title),
             style = MaterialTheme.typography.titleMedium,
@@ -94,7 +102,10 @@ internal fun SettingsScreen(
                 )) {
                 val selected = view.pageLength == length
                 val enabled =
-                    !view.storageBusy && !view.completionSavePending && view.pageLength != null
+                    runningBackup == null &&
+                        !view.storageBusy &&
+                        !view.completionSavePending &&
+                        view.pageLength != null
 
                 Row(
                     modifier =
@@ -122,20 +133,44 @@ internal fun SettingsScreen(
             checkAnkiProvider,
             setupBusy =
                 view.ankiSetup == app.yomoku.shared.AnkiSetupPhase.Checking ||
-                    view.ankiExport != null,
+                    view.ankiExport != null ||
+                    runningBackup != null,
         )
         AnkiModelSetupPanel(view.ankiSetup)
         view.ankiExport?.let { AnkiExportPanel(it, dispatch, ankiBrowser) }
         HorizontalDivider()
+        SettingsSectionHeading(stringResource(R.string.settings_backups))
+        SettingsDescription(stringResource(R.string.backup_privacy))
+        Column {
+            SettingsActionRow(stringResource(R.string.backup_export), backupActionsEnabled) {
+                onBackupRequest(BackupOperation.Export)
+            }
+            SettingsActionRow(stringResource(R.string.backup_import), backupActionsEnabled) {
+                onBackupRequest(BackupOperation.Import)
+            }
+        }
+        if (runningBackup != null) {
+            Text(
+                stringResource(
+                    if (runningBackup == BackupOperation.Export) R.string.backup_exporting
+                    else R.string.backup_importing
+                ),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        HorizontalDivider()
         SettingsSectionHeading(stringResource(R.string.settings_about))
         SettingsDescription(stringResource(R.string.settings_about_description))
         Column {
-            NoticeRow(stringResource(R.string.sudachi_notices_title)) { showNotices = true }
-            NoticeRow(stringResource(R.string.word_dictionary_notices_title)) {
+            SettingsActionRow(stringResource(R.string.sudachi_notices_title)) { showNotices = true }
+            SettingsActionRow(stringResource(R.string.word_dictionary_notices_title)) {
                 showWordNotices = true
             }
-            NoticeRow(stringResource(R.string.svg_notices_title)) { showSvgNotices = true }
-            NoticeRow(stringResource(R.string.reader_font_notices_title)) { showFontNotices = true }
+            SettingsActionRow(stringResource(R.string.svg_notices_title)) { showSvgNotices = true }
+            SettingsActionRow(stringResource(R.string.reader_font_notices_title)) {
+                showFontNotices = true
+            }
         }
     }
 }
@@ -159,15 +194,17 @@ internal fun SettingsDescription(description: String) {
 }
 
 @Composable
-private fun NoticeRow(label: String, onClick: () -> Unit) {
+private fun SettingsActionRow(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Text(
         label,
         modifier =
             Modifier.fillMaxWidth()
                 .sizeIn(minHeight = 48.dp)
-                .clickable(role = Role.Button, onClick = onClick)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .padding(vertical = 8.dp),
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.primary,
+        color =
+            if (enabled) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
     )
 }

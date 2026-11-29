@@ -29,6 +29,7 @@ mod effective;
 mod effective_tests;
 
 pub(crate) enum Job {
+    Backup(crate::BackupOperation, crate::backup::BackupCallback),
     EpubCover(DocumentId, crate::epub_assets::CoverCallback),
     EpubAsset(
         DocumentId,
@@ -82,6 +83,30 @@ impl StorageEffects {
                 let mut imports = Imports::new(loader);
                 while let Ok(job) = receiver.recv() {
                     match job {
+                        Job::Backup(operation, callback) => {
+                            use crate::{BackupError, BackupOperation};
+                            let result = match operation {
+                                BackupOperation::Snapshot(snapshot) => (|| {
+                                    if storage.is_none() {
+                                        storage = Some(
+                                            Storage::open(&path)
+                                                .map_err(|_| BackupError::Unavailable)?,
+                                        );
+                                    }
+                                    storage
+                                        .as_ref()
+                                        .expect("opened storage")
+                                        .create_backup_snapshot(&snapshot)
+                                })(
+                                ),
+                                BackupOperation::Restore(snapshot) => {
+                                    // Close the old connection and discard its reader caches before applying.
+                                    drop(storage.take());
+                                    Storage::restore_backup_snapshot(&path, &snapshot)
+                                }
+                            };
+                            callback(result);
+                        }
                         Job::EpubCover(document_id, callback) => {
                             let result = (|| {
                                 if storage.is_none() {

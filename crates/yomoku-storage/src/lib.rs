@@ -4,6 +4,7 @@
 
 mod analysis;
 mod anki_settings;
+mod backup;
 mod completions;
 pub mod dictionary;
 mod documents;
@@ -26,6 +27,7 @@ mod txt;
 mod vocabulary;
 mod vocabulary_browser;
 
+pub use backup::BackupError;
 pub use epub::{
     AnalyzedEpub, EpubImportError, EpubImportOutcome, StoredEpubChapter, StoredEpubDocument,
 };
@@ -130,6 +132,10 @@ impl Storage {
         // SQLite requires this outside a transaction, on every connection.
         connection.pragma_update(None, "foreign_keys", true)?;
         migrate(&mut connection, MIGRATIONS)?;
+        Self::with_reader_integrity(connection)
+    }
+
+    fn with_reader_integrity(mut connection: Connection) -> Result<Self, StorageError> {
         let reader_integrity = reader_integrity::ReaderIntegrity::install(&mut connection)?;
         Ok(Self {
             reader_integrity,

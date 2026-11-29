@@ -1,0 +1,221 @@
+use rusqlite::{backup::StepResult, types::Value};
+use yomoku_core::{
+    completion::PageCompletionIntent,
+    document::{TextAnchor, TextOffset, TextRange},
+    pagination::{PageLength, ReadingPosition},
+    reader::{ReaderAnalysis, ReaderPage},
+    statistics::StatisticsTimeframe,
+};
+
+use super::{imports::fixture, *};
+
+fn rows(connection: &Connection, table: &str) -> Vec<Vec<Value>> {
+    let mut statement = connection
+        .prepare(&format!("SELECT * FROM {table} ORDER BY 1, 2"))
+        .unwrap();
+    let columns = statement.column_count();
+    statement
+        .query_map([], |row| {
+            (0..columns).map(|column| row.get(column)).collect()
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn compact_wal_snapshot_restores_every_table_and_id_sequence() {
+    let source = TestDatabase::new();
+    let snapshot = TestDatabase::new();
+    let target = TestDatabase::new();
+    let mut storage = Storage::open(source.path()).unwrap();
+    storage
+        .connection
+        .pragma_update(None, "journal_mode", "WAL")
+        .unwrap();
+    let EpubImportOutcome::Created(book) = storage
+        .import_analyzed_epub(
+            &epub_fixture::book(true, "<p>猫 犬</p>"),
+            "test.epub",
+            10,
+            fixture,
+        )
+        .unwrap()
+    else {
+        panic!("expected a new EPUB");
+    };
+    let id = book.document.document_id;
+    let opened = storage.open_document_reader_snapshot(id).unwrap().unwrap();
+    let chapter = &opened.document.chapters[1];
+    let start = TextOffset::at(&chapter.text, "猫".len()).unwrap();
+    storage
+        .save_document_reading_position(
+            id,
+            ReadingPosition {
+                source_id: chapter.source_id,
+                chapter_id: chapter.chapter_id,
+                offset: start,
+            },
+        )
+        .unwrap();
+    storage
+        .save_reader_word_marker(
+            id,
+            TextAnchor {
+                source_id: chapter.source_id,
+                chapter_id: chapter.chapter_id,
+                range: TextRange {
+                    start: TextOffset::START,
+                    end: start,
+                },
+            },
+        )
+        .unwrap();
+    storage.set_document_read(id, true).unwrap();
+
+    let PasteImportOutcome::Created(deleted) = storage
+        .import_analyzed_paste(&PasteText::new("猫 犬".into()).unwrap(), 20, fixture)
+        .unwrap()
+    else {
+        panic!("expected new pasted text");
+    };
+    let deleted_id = deleted.document.document_id;
+    let opened = storage
+        .load_document_reader_snapshot(deleted_id)
+        .unwrap()
+        .unwrap();
+    let page = ReaderPage::open_document(&opened.document, opened.page_length).unwrap();
+    let ReaderAnalysis::Available(analysis_id) = opened.analyses[0].analysis else {
+        panic!("expected stored analysis");
+    };
+    let command = storage
+        .prepare_fixture_completion(PageCompletionIntent {
+            document_id: deleted_id,
+            page: page.anchor,
+            departing_position: page.position,
+            page_length: opened.page_length,
+            completed_at_unix_ms: 30,
+            analysis_id,
+        })
+        .unwrap();
+    storage.record_effective_page_completion(&command).unwrap();
+    storage.delete_document(deleted_id).unwrap();
+    storage.save_page_length(PageLength::Characters500).unwrap();
+    storage
+        .save_statistics_timeframe(StatisticsTimeframe::Today)
+        .unwrap();
+    storage
+        .save_anki_default_deck(Some(7.try_into().unwrap()))
+        .unwrap();
+
+    storage.create_backup_snapshot(&snapshot.path()).unwrap();
+    let source_db = &storage.connection;
+    for table in [
+        "epub_assets",
+        "reading_positions",
+        "reader_word_markers",
+        "reading_occurrences",
+        "vocabulary_status_events",
+    ] {
+        assert!(!rows(source_db, table).is_empty(), "{table}");
+    }
+    let mut other = Storage::open(target.path()).unwrap();
+    other
+        .unanalyzed_fixture(&PasteText::new("Current library".into()).unwrap())
+        .unwrap();
+    drop(other);
+
+    Storage::restore_backup_snapshot(&target.path(), &snapshot.path()).unwrap();
+    let mut restored = Storage::open(target.path()).unwrap();
+    let mut statement = source_db
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")
+        .unwrap();
+    let tables = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap();
+    for table in tables {
+        let table = table.unwrap();
+        assert_eq!(
+            rows(source_db, &table),
+            rows(&restored.connection, &table),
+            "{table}"
+        );
+    }
+    let new = restored
+        .unanalyzed_fixture(&PasteText::new("新しい本".into()).unwrap())
+        .unwrap();
+    assert!(new.document_id > deleted_id);
+}
+
+#[test]
+fn old_release_snapshot_migrates_and_corrupt_candidates_leave_destination_intact() {
+    let snapshot = TestDatabase::new();
+    let target = TestDatabase::new();
+    let mut old = Connection::open(snapshot.path()).unwrap();
+    migrate(&mut old, &MIGRATIONS[..1]).unwrap();
+    old.execute("UPDATE statistics_settings SET timeframe = 'all_time'", [])
+        .unwrap();
+    drop(old);
+    Storage::restore_backup_snapshot(&target.path(), &snapshot.path()).unwrap();
+    let restored = Storage::open(target.path()).unwrap();
+    assert_eq!(restored.schema_version().unwrap(), 2);
+    assert_eq!(
+        restored.statistics_timeframe().unwrap(),
+        StatisticsTimeframe::AllTime
+    );
+    assert_eq!(
+        history(&snapshot.path()),
+        [
+            (1, MIGRATIONS[0].name.to_owned()),
+            (2, MIGRATIONS[1].name.to_owned())
+        ]
+    );
+    drop(restored);
+
+    let before = fs::read(target.path()).unwrap();
+    let valid = fs::read(snapshot.path()).unwrap();
+    let mutations = [
+        "CREATE TRIGGER extra AFTER INSERT ON documents BEGIN DELETE FROM vocabulary; END",
+        "UPDATE schema_migrations SET version = 99 WHERE version = 2",
+        "DELETE FROM reader_settings",
+        "INSERT INTO chapter_texts VALUES (999, 'orphan')",
+    ];
+    for sql in mutations {
+        let connection = Connection::open(snapshot.path()).unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", false)
+            .unwrap();
+        connection.execute_batch(sql).unwrap();
+        drop(connection);
+        assert_eq!(
+            Storage::restore_backup_snapshot(&target.path(), &snapshot.path()),
+            Err(BackupError::InvalidBackup),
+            "{sql}"
+        );
+        assert_eq!(fs::read(target.path()).unwrap(), before);
+        fs::write(snapshot.path(), &valid).unwrap();
+    }
+    fs::write(snapshot.path(), &valid[..valid.len() - 1]).unwrap();
+    assert_eq!(
+        Storage::restore_backup_snapshot(&target.path(), &snapshot.path()),
+        Err(BackupError::InvalidBackup)
+    );
+    assert_eq!(fs::read(target.path()).unwrap(), before);
+}
+
+#[test]
+fn unfinished_sqlite_restore_rolls_back_current_data() {
+    let source = TestDatabase::new();
+    let target = TestDatabase::new();
+    let from = Storage::open(source.path()).unwrap();
+    let mut to = Storage::open(target.path()).unwrap();
+    to.unanalyzed_fixture(&PasteText::new("Keep this book".into()).unwrap())
+        .unwrap();
+    let before = fs::read(target.path()).unwrap();
+    {
+        let restore = rusqlite::backup::Backup::new(&from.connection, &mut to.connection).unwrap();
+        assert_eq!(restore.step(2).unwrap(), StepResult::More);
+    }
+    drop(to);
+    assert_eq!(fs::read(target.path()).unwrap(), before);
+}

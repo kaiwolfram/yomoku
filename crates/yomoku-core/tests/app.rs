@@ -120,6 +120,7 @@ fn starts_in_library() {
             documents: vec![],
             library_sort: Default::default(),
             storage_busy: false,
+            backup_storage_busy: false,
             document_error: None,
             content_route: yomoku_core::app::ContentRoute::Main,
             reader: None,

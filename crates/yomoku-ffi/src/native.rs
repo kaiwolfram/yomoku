@@ -9,7 +9,7 @@ use yomoku_core::{
     reader_images::ReaderImageAsset,
     storage::DocumentError,
 };
-use yomoku_runtime::{AnalyzerLifecycle, PasteAnalyzer};
+use yomoku_runtime::{AnalyzerLifecycle, BackupOperation, PasteAnalyzer};
 
 struct NativeAnalyzer(Analyzer);
 
@@ -71,6 +71,19 @@ pub trait EffectsListener: Send + Sync {
 
 #[boltffi::error]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BackupError {
+    InvalidBackup,
+    Unavailable,
+}
+
+#[boltffi::export]
+pub trait BackupListener: Send + Sync {
+    fn on_complete(&self);
+    fn on_error(&self, error: BackupError);
+}
+
+#[boltffi::error]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EpubAssetError {
     InvalidRequest,
     NotFound,
@@ -104,8 +117,45 @@ pub struct NativeBridge {
     lifecycle: AnalyzerLifecycle,
 }
 
+impl NativeBridge {
+    fn run_backup(
+        &self,
+        operation: BackupOperation,
+        listener: Box<dyn BackupListener>,
+    ) -> Result<(), BackupError> {
+        self.lifecycle
+            .run_backup(operation, move |result| match result {
+                Ok(()) => listener.on_complete(),
+                Err(yomoku_runtime::BackupError::InvalidBackup) => {
+                    listener.on_error(BackupError::InvalidBackup)
+                }
+                Err(yomoku_runtime::BackupError::Unavailable) => {
+                    listener.on_error(BackupError::Unavailable)
+                }
+            })
+            .map_err(|_| BackupError::Unavailable)
+    }
+}
+
 #[boltffi::export]
 impl NativeBridge {
+    /// Paths are private staging files owned by the host for the duration of the callback.
+    pub fn create_backup_snapshot(
+        &self,
+        path: String,
+        listener: Box<dyn BackupListener>,
+    ) -> Result<(), BackupError> {
+        self.run_backup(BackupOperation::Snapshot(path.into()), listener)
+    }
+
+    pub fn restore_backup_snapshot(
+        &self,
+        path: String,
+        listener: Box<dyn BackupListener>,
+    ) -> Result<(), BackupError> {
+        self.run_backup(BackupOperation::Restore(path.into()), listener)
+    }
+
     /// Fetch a cover reference without loading book content or image bytes.
     pub fn load_epub_cover_reference(
         &self,

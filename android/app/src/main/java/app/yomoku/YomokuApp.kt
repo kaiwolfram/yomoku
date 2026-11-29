@@ -72,11 +72,15 @@ internal fun YomokuApp(
     ankiDecks: AnkiDeckDiscoveryState = AnkiDeckDiscoveryState.Unchecked,
     checkAnkiProvider: () -> Unit = {},
     ankiBrowser: AnkiNoteBrowser? = null,
+    backupActionsEnabled: Boolean = false,
+    backups: ManualBackups? = null,
+    onBackupRequest: (BackupOperation) -> Unit = {},
     onImportBook: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val toasts = androidx.compose.runtime.remember(context) { AppToasts(context) }
     androidx.compose.runtime.DisposableEffect(toasts) { onDispose { toasts.cancel() } }
+    val runningBackup = (backups?.state as? BackupState.Running)?.operation
     ReaderCompletionToast(view, dispatch, toasts::show)
     AnkiAddedToast(view, dispatch, toasts::show)
     var pasteText by rememberSaveable { mutableStateOf("") }
@@ -87,7 +91,10 @@ internal fun YomokuApp(
     LaunchedEffect(view.contentRoute) {
         if (view.contentRoute != ContentRoute.PASTE) pasteText = ""
     }
-    val loadingVisible = rememberAppLoadingVisible(appIsLoading(view, ankiDecks, importActive))
+    val loadingVisible =
+        rememberAppLoadingVisible(
+            runningBackup != null || appIsLoading(view, ankiDecks, importActive)
+        )
     val mainContent = view.contentRoute == ContentRoute.MAIN
     val showNavigation = mainContent
     var completionOrigin by remember(sessionKey) { mutableStateOf<Offset?>(null) }
@@ -161,6 +168,7 @@ internal fun YomokuApp(
                         for (destination in navigationDestinations) {
                             NavigationBarItem(
                                 selected = !view.settingsOpen && view.destination == destination,
+                                enabled = runningBackup == null,
                                 onClick = { dispatch(Event.SelectDestination(destination)) },
                                 icon = { DestinationIcon(destination) },
                                 label = { Text(stringResource(destination.titleResource())) },
@@ -168,6 +176,7 @@ internal fun YomokuApp(
                         }
                         NavigationBarItem(
                             selected = view.settingsOpen,
+                            enabled = runningBackup == null,
                             onClick = { dispatch(Event.OpenSettings) },
                             icon = { SettingsIcon() },
                             label = { Text(stringResource(R.string.settings_title)) },
@@ -188,6 +197,7 @@ internal fun YomokuApp(
                         for (destination in navigationDestinations) {
                             NavigationRailItem(
                                 selected = !view.settingsOpen && view.destination == destination,
+                                enabled = runningBackup == null,
                                 onClick = { dispatch(Event.SelectDestination(destination)) },
                                 icon = { DestinationIcon(destination) },
                                 label = { Text(stringResource(destination.titleResource())) },
@@ -195,6 +205,7 @@ internal fun YomokuApp(
                         }
                         NavigationRailItem(
                             selected = view.settingsOpen,
+                            enabled = runningBackup == null,
                             onClick = { dispatch(Event.OpenSettings) },
                             icon = { SettingsIcon() },
                             label = { Text(stringResource(R.string.settings_title)) },
@@ -214,6 +225,9 @@ internal fun YomokuApp(
                                 ankiDecks,
                                 checkAnkiProvider,
                                 ankiBrowser,
+                                backupActionsEnabled,
+                                runningBackup,
+                                onBackupRequest,
                             )
                         view.contentRoute == ContentRoute.PASTE ->
                             PasteScreen(view, pasteText, { pasteText = it }, dispatch)
@@ -258,6 +272,7 @@ internal fun YomokuApp(
         }
         BookCompletionCelebration(view, completionOrigin, { completionOrigin = null }, dispatch)
     }
+    if (backups != null) BackupFeedback(backups, toasts::show)
 }
 
 @Composable
@@ -339,6 +354,7 @@ private fun YomokuPreview() {
                 libraryDeleteError = null,
                 libraryRename = null,
                 storageBusy = false,
+                backupStorageBusy = false,
                 documentError = null,
                 contentRoute = ContentRoute.MAIN,
                 reader = null,

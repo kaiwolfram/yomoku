@@ -4,5 +4,9 @@
             android:name="app.yomoku.TxtFixtureProvider"
             android:authorities="app.yomoku.test.txt-fixtures"
             android:exported="true" />
+        <provider
+            android:name="app.yomoku.BackupFixtureProvider"
+            android:authorities="app.yomoku.test.backup-fixtures"
+            android:exported="true" />
     </application>
 </manifest>

@@ -91,6 +91,7 @@ class EffectiveReaderWordsTest {
             documents = emptyList(),
             librarySort = LibrarySort.LASTREAD,
             storageBusy = false,
+            backupStorageBusy = false,
             contentRoute = ContentRoute.READER,
             reader = page,
             readerAnalysis = analysis,

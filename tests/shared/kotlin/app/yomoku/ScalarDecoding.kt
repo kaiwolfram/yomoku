@@ -180,6 +180,7 @@ internal fun scalarVocabularyView(ids: List<VocabularyId>): ViewModel =
         documents = emptyList(),
         librarySort = LibrarySort.LASTREAD,
         storageBusy = false,
+        backupStorageBusy = false,
         contentRoute = ContentRoute.MAIN,
         completionSavePending = false,
     )

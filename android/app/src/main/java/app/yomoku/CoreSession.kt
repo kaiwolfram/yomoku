@@ -6,6 +6,8 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.yomoku.nativebridge.BackupError
+import app.yomoku.nativebridge.BackupListener
 import app.yomoku.nativebridge.DictionaryProvider
 import app.yomoku.nativebridge.EffectsListener
 import app.yomoku.nativebridge.FfiError
@@ -16,6 +18,7 @@ import app.yomoku.shared.AnkiLiveOperation
 import app.yomoku.shared.AnkiLiveResult
 import app.yomoku.shared.AnkiPreflightOperation
 import app.yomoku.shared.AnkiPreflightResult
+import app.yomoku.shared.AnkiSetupPhase
 import app.yomoku.shared.ContentRoute
 import app.yomoku.shared.Event
 import app.yomoku.shared.Requests
@@ -24,6 +27,9 @@ import app.yomoku.shared.ViewModel
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.suspendCoroutine
 
 internal enum class CoreRenderSource {
     DISPATCH,
@@ -90,6 +96,7 @@ internal class CoreSession(
         private set
 
     private var closing = false
+    private var backupInProgress = false
     private var cancellationPending = false
     private var closeRetryScheduled = false
     private var scheduledAnkiPreparation: ULong? = null
@@ -173,10 +180,54 @@ internal class CoreSession(
 
     private var ankiPermissionPending = false
 
+    val canStartBackup: Boolean
+        get() =
+            !closing &&
+                !backupInProgress &&
+                view.settingsOpen &&
+                !view.backupStorageBusy &&
+                !ankiPermissionPending &&
+                view.ankiExport == null &&
+                view.ankiSetup != AnkiSetupPhase.Checking &&
+                ankiDecks.state !is AnkiDeckDiscoveryState.Loading
+
+    fun beginBackup(): Boolean {
+        requireMainThread()
+        if (!canStartBackup) return false
+        backupInProgress = true
+        return true
+    }
+
+    suspend fun runBackup(operation: BackupOperation, path: String) {
+        requireMainThread()
+        check(backupInProgress && !closing)
+        suspendCoroutine<Unit> { continuation ->
+            val listener =
+                object : BackupListener {
+                    override fun onComplete() = continuation.resume(Unit)
+
+                    override fun onError(error: BackupError) =
+                        continuation.resumeWithException(error)
+                }
+            when (operation) {
+                BackupOperation.Export -> bridge.createBackupSnapshot(path, listener)
+                BackupOperation.Import -> bridge.restoreBackupSnapshot(path, listener)
+            }
+        }
+    }
+
+    fun endBackup() {
+        requireMainThread()
+        backupInProgress = false
+        finishClosing()
+        if (!closing) scheduleAnkiSetup()
+    }
+
     fun configureAnki(requestPermission: () -> Unit) {
         requireMainThread()
         if (
             closing ||
+                backupInProgress ||
                 isClosed ||
                 !view.settingsOpen ||
                 ankiPermissionPending ||
@@ -200,7 +251,7 @@ internal class CoreSession(
 
     fun checkAnkiDecks() {
         requireMainThread()
-        if (!closing && !isClosed && view.settingsOpen) {
+        if (!closing && !backupInProgress && !isClosed && view.settingsOpen) {
             if (ankiDecks.state is AnkiDeckDiscoveryState.Loading) return
             ankiDecks.check()
             checkedAnkiDeck = view.ankiSettings.defaultDeckId
@@ -224,6 +275,7 @@ internal class CoreSession(
         }
         if (
             closing ||
+                backupInProgress ||
                 view.ankiExport != null ||
                 ankiSetupScheduled ||
                 deck == checkedAnkiDeck ||
@@ -235,6 +287,7 @@ internal class CoreSession(
             ankiSetupScheduled = false
             if (
                 !closing &&
+                    !backupInProgress &&
                     !isClosed &&
                     view.ankiSettings.defaultDeckId == deck &&
                     view.ankiExport == null
@@ -301,6 +354,7 @@ internal class CoreSession(
 
     fun dispatch(event: Event) {
         requireMainThread()
+        if (backupInProgress) return
         // Compose can dispose its transient selection after ViewModel teardown begins.
         if (closing && event == Event.DismissReaderWord) return
         check(!closing) { "CoreSession is closing or closed" }
@@ -310,13 +364,13 @@ internal class CoreSession(
 
     fun acceptsFileImport(session: String): Boolean {
         requireMainThread()
-        return !closing && session == sessionKey
+        return !closing && !backupInProgress && session == sessionKey
     }
 
     /** The import worker has encoded the typed event. Submit on main with other events. */
     fun dispatchEncodedImport(bytes: ByteArray, encodeNanos: Long?) {
         requireMainThread()
-        check(!closing && !view.storageBusy)
+        check(!closing && !backupInProgress && !view.storageBusy)
         sendEncoded(bytes, encodeNanos)
         finishClosing()
     }
@@ -372,14 +426,19 @@ internal class CoreSession(
 
     private fun finishClosing() {
         if (closing) {
-            if (!view.storageBusy && !view.completionSavePending && !cancellationPending) {
+            if (
+                !view.storageBusy &&
+                    !view.completionSavePending &&
+                    !cancellationPending &&
+                    !backupInProgress
+            ) {
                 cancelCloseRetry()
                 isClosed = true
                 bridge.close()
                 cancellationExecutor.shutdown()
                 ankiExecutor.shutdown()
                 onClosed?.invoke()
-            } else if (!view.storageBusy) {
+            } else if (!view.storageBusy && !backupInProgress) {
                 // onCleared has no UI left for Retry. Keep the exact core obligation alive.
                 scheduleCloseRetry(1_000L)
             }
@@ -448,6 +507,7 @@ internal class CoreSession(
         val export = view.ankiExport ?: return
         if (
             closing ||
+                backupInProgress ||
                 export.phase != AnkiExportPhase.Ready ||
                 scheduledAnkiPreparation == export.preparationId
         )
@@ -458,6 +518,7 @@ internal class CoreSession(
         mainHandler.post {
             if (
                 !closing &&
+                    !backupInProgress &&
                     !isClosed &&
                     view.ankiExport?.preparationId == export.preparationId &&
                     view.ankiExport?.phase == AnkiExportPhase.Ready

@@ -12,6 +12,7 @@ use super::*;
 
 mod analysis;
 mod anki_settings;
+mod backup;
 mod completions;
 mod document_deletion;
 mod document_rename;

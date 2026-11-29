@@ -119,5 +119,8 @@ outputs. Native generation tasks serialize and use a cross-process lock because
 BoltFFI metadata expansion shares Cargo artifacts. Release includes both supported
 ABIs and excludes debug probes. See [DEVELOPMENT.md](DEVELOPMENT.md).
 
-Manual encrypted backup and restore are deferred. Android cloud backup and device
-transfer exclude the app’s data.
+Manual backups contain a compact snapshot of the full user database. The Android
+shell streams a versioned file through the system document picker. Snapshot,
+validation, migration, and transactional replacement share the native storage
+queue. After restore, the shell starts a fresh core session. Android cloud
+backup and device transfer exclude the app’s data.

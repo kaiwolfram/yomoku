@@ -1,6 +1,7 @@
 package app.yomoku
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
@@ -10,16 +11,24 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.key
 import androidx.lifecycle.ViewModelProvider
 import app.yomoku.shared.ContentRoute
 import app.yomoku.shared.Event
 import app.yomoku.theme.YomokuTheme
+import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
     private lateinit var owner: CoreSessionOwner
-    private lateinit var core: CoreSession
-    private lateinit var fileImports: FileImports
-    private lateinit var importBookRequest: ImportBookRequest
+    private val core
+        get() = owner.session
+
+    private val fileImports
+        get() = owner.fileImports
+
+    private val importBookRequest
+        get() = owner.importBookRequest
+
     private val filePicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (importBookRequest.pickerResult() && uri != null) fileImports.start(uri)
@@ -33,6 +42,15 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             core.ankiPermissionResult(granted)
         }
+    private val backupSavePicker =
+        registerForActivityResult(ActivityResultContracts.CreateDocument(BackupFile.MIME_TYPE)) {
+            uri ->
+            owner.backups.pickerResult(BackupOperation.Export, uri)
+        }
+    private val backupOpenPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            owner.backups.pickerResult(BackupOperation.Import, uri)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,48 +61,72 @@ class MainActivity : ComponentActivity() {
         owner =
             ViewModelProvider(this, CoreSessionOwner.factory(application, isolated))[
                 CoreSessionOwner::class.java]
-        core = owner.session
-        fileImports = owner.fileImports
-        importBookRequest = owner.importBookRequest
         setContent {
             YomokuTheme {
+                val core = owner.session
+                val fileImports = owner.fileImports
                 BackHandler(
-                    enabled = core.view.settingsOpen || core.view.contentRoute != ContentRoute.MAIN
+                    enabled =
+                        owner.backups.active ||
+                            core.view.settingsOpen ||
+                            core.view.contentRoute != ContentRoute.MAIN
                 ) {
-                    core.dispatch(
-                        if (core.view.settingsOpen) Event.CloseSettings else Event.CloseDocument
-                    )
-                }
-                YomokuApp(
-                    core.view,
-                    core.sessionKey,
-                    core::dispatch,
-                    core.images,
-                    core.covers,
-                    libraryActionsEnabled = !fileImports.active && importBookRequest.step == null,
-                    importActive = fileImports.active,
-                    ankiDecks = core.ankiDecks.state,
-                    ankiBrowser = core.ankiBrowser,
-                    checkAnkiProvider = {
-                        core.configureAnki {
-                            ankiPermissionRequest.launch(AnkiProviderReader.PERMISSION)
-                        }
-                    },
-                ) {
-                    when (importBookRequest.begin(needsNotificationPermission())) {
-                        ImportBookRequest.Step.PERMISSION -> {
-                            if (Build.VERSION.SDK_INT >= 33) {
-                                notificationPermissionRequest.launch(
-                                    Manifest.permission.POST_NOTIFICATIONS
-                                )
-                            }
-                        }
-                        ImportBookRequest.Step.PICKER -> openBookPicker()
-                        null -> Unit
+                    if (!owner.backups.active) {
+                        core.dispatch(
+                            if (core.view.settingsOpen) Event.CloseSettings else Event.CloseDocument
+                        )
                     }
                 }
-                FileImportDialogs(fileImports)
+                key(core.sessionKey) {
+                    YomokuApp(
+                        core.view,
+                        core.sessionKey,
+                        core::dispatch,
+                        core.images,
+                        core.covers,
+                        libraryActionsEnabled =
+                            !fileImports.active && importBookRequest.step == null,
+                        importActive = fileImports.active,
+                        ankiDecks = core.ankiDecks.state,
+                        ankiBrowser = core.ankiBrowser,
+                        checkAnkiProvider = {
+                            core.configureAnki {
+                                ankiPermissionRequest.launch(AnkiProviderReader.PERMISSION)
+                            }
+                        },
+                        backupActionsEnabled =
+                            owner.backupActionsEnabled && owner.backups.state == null,
+                        backups = owner.backups,
+                        onBackupRequest = ::openBackupPicker,
+                    ) {
+                        when (importBookRequest.begin(needsNotificationPermission())) {
+                            ImportBookRequest.Step.PERMISSION -> {
+                                if (Build.VERSION.SDK_INT >= 33) {
+                                    notificationPermissionRequest.launch(
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    )
+                                }
+                            }
+                            ImportBookRequest.Step.PICKER -> openBookPicker()
+                            null -> Unit
+                        }
+                    }
+                    FileImportDialogs(fileImports)
+                }
             }
+        }
+    }
+
+    private fun openBackupPicker(operation: BackupOperation) {
+        if (!owner.backups.begin(operation)) return
+        try {
+            when (operation) {
+                BackupOperation.Export ->
+                    backupSavePicker.launch("Yomoku-${LocalDate.now()}.${BackupFile.EXTENSION}")
+                BackupOperation.Import -> backupOpenPicker.launch(arrayOf("*/*"))
+            }
+        } catch (_: ActivityNotFoundException) {
+            owner.backups.pickerUnavailable(operation)
         }
     }
 
@@ -108,12 +150,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        core.ankiBrowser.attach { startActivity(it) }
-        core.refreshAnkiSetup()
+        owner.setAnkiLauncher { startActivity(it) }
     }
 
     override fun onPause() {
-        core.ankiBrowser.detach()
+        owner.setAnkiLauncher(null)
         super.onPause()
     }
 
