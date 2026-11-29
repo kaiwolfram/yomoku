@@ -107,6 +107,7 @@ impl Storage {
             LastQuarter => "last_quarter",
             LastYear => "last_year",
             AllTime => "all_time",
+            Today => "today",
         };
         transaction.execute(
             "UPDATE statistics_settings SET timeframe = ?1 WHERE id = 1",
@@ -134,6 +135,7 @@ fn read_statistics_timeframe(
         Some("last_quarter") => Ok(LastQuarter),
         Some("last_year") => Ok(LastYear),
         Some("all_time") => Ok(AllTime),
+        Some("today") => Ok(Today),
         _ => Err(StorageError::InvalidSettings),
     }
 }

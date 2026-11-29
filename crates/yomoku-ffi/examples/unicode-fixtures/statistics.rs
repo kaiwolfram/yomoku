@@ -24,6 +24,7 @@ pub fn exchange(dir: &Path, writing: bool) -> Result<(), Box<dyn Error>> {
         StatisticsTimeframe::LastQuarter,
         StatisticsTimeframe::LastYear,
         StatisticsTimeframe::AllTime,
+        StatisticsTimeframe::Today,
     ]
     .into_iter()
     .enumerate()

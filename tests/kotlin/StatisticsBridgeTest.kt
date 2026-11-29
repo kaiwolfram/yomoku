@@ -110,16 +110,13 @@ internal fun verifyStatisticsBridge() {
         val calls = dictionary.calls.get()
         NativeBridge(database.path, listener, dictionary).use { bridge ->
             val restored = dispatch(bridge, Event.LoadStatisticsTimeframe, 1)
-            check(restored.statistics.timeframe == StatisticsTimeframe.ALLTIME)
+            check(restored.statistics.timeframe == StatisticsTimeframe.TODAY)
             dispatch(bridge, Event.SelectDestination(Destination.STATISTICS))
             val prior = checkNotNull(retained)
             val result =
                 dispatch(
                     bridge,
-                    Event.SetStatisticsTimeframe(
-                        StatisticsTimeframe.ALLTIME,
-                        prior.endExclusiveUnixMs - 1,
-                    ),
+                    Event.LoadStatistics(prior.endExclusiveUnixMs - 1),
                     1,
                 )
             check(result.statistics.data == prior)

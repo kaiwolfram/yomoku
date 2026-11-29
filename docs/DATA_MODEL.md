@@ -1,8 +1,9 @@
 # Data model
 
-The first release uses schema version **1** and one migration journal entry,
-[`0001_release_initial_schema`](../crates/yomoku-storage/migrations/0001_release_initial_schema.sql).
-It has **26 application tables** plus SQLite's internal `sqlite_sequence` table.
+The current schema is version **2** and has **26 application tables** plus
+SQLite's internal `sqlite_sequence` table. The journal records
+[`0001_release_initial_schema`](../crates/yomoku-storage/migrations/0001_release_initial_schema.sql)
+and [`0002_statistics_today`](../crates/yomoku-storage/migrations/0002_statistics_today.sql).
 
 | Area | Tables |
 | --- | --- |
@@ -109,10 +110,13 @@ There are no submission/model-creation journals, export history or startup repla
 ## Statistics preference
 
 The required `statistics_settings` singleton (`id = 1`) stores one of
-`last_week`, `last_month`, `last_quarter`, `last_year`, or `all_time`.
+`today`, `last_week`, `last_month`, `last_quarter`, `last_year`, or `all_time`.
+Migration 2 extends the constraint to allow `today` and copies the saved preference.
 New databases default to `last_week`. Native typed
 read/save effects share the SQLite FIFO; one preference request runs at a time,
 coalescing later selections even after navigation. Statistics Retry retries failed
 preference operations. Missing or invalid settings are errors and are never repaired.
 
 The `last_quarter` value selects the rolling three-month interval.
+The `today` value selects a rolling 24-hour interval grouped by UTC hour using
+the existing millisecond reading and vocabulary history.

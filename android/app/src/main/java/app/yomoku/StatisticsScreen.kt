@@ -18,8 +18,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.yomoku.shared.*
+
+private val timeframeLabels =
+    mapOf(
+        StatisticsTimeframe.TODAY to R.string.statistics_today,
+        StatisticsTimeframe.LASTWEEK to R.string.statistics_week,
+        StatisticsTimeframe.LASTMONTH to R.string.statistics_month,
+        StatisticsTimeframe.LASTQUARTER to R.string.statistics_quarter,
+        StatisticsTimeframe.LASTYEAR to R.string.statistics_year,
+        StatisticsTimeframe.ALLTIME to R.string.statistics_all_time,
+    )
 
 @Composable
 internal fun StatisticsScreen(
@@ -49,9 +60,9 @@ internal fun StatisticsScreen(
         item(key = "header") {
             Column(Modifier.testTag("statistics_header")) {
                 SelectionDropdown(
-                    labels = StatisticsTimeframe.entries.associateWith { it.label() },
+                    labels = timeframeLabels,
                     selection = state.timeframe,
-                    label = stringResource(state.timeframe.label()),
+                    label = stringResource(timeframeLabels.getValue(state.timeframe)),
                     tag = "statistics_timeframe",
                     outlined = true,
                     enabled = !view.storageBusy || state.loading,
@@ -82,14 +93,10 @@ internal fun StatisticsScreen(
                 }
             }
         if (data != null && state.error == null) {
+            val startLabel = statisticsEndpoint(data.startUnixMs, data.timeframe)
+            val endLabel = statisticsEndpoint(data.endExclusiveUnixMs - 1, data.timeframe)
             item(key = "range") {
-                Text(
-                    stringResource(
-                        R.string.statistics_range,
-                        statisticsDate(data.startUnixMs),
-                        statisticsDate(data.endExclusiveUnixMs - 1),
-                    )
-                )
+                Text(stringResource(R.string.statistics_range, startLabel, endLabel))
             }
             items(StatisticsChart.entries, key = { it.name }) { chart ->
                 val dataset = remember(data, chart) { StatisticsDataset(data, chart) }
@@ -98,7 +105,7 @@ internal fun StatisticsScreen(
                         Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        StatisticsPlot(dataset, chart)
+                        StatisticsPlot(dataset, chart, startLabel, endLabel)
                     }
                 }
             }
@@ -107,7 +114,12 @@ internal fun StatisticsScreen(
 }
 
 @Composable
-private fun StatisticsPlot(dataset: StatisticsDataset, chart: StatisticsChart) {
+private fun StatisticsPlot(
+    dataset: StatisticsDataset,
+    chart: StatisticsChart,
+    startLabel: String,
+    endLabel: String,
+) {
     val dark = isSystemInDarkTheme()
     val colors =
         when (chart) {
@@ -171,13 +183,12 @@ private fun StatisticsPlot(dataset: StatisticsDataset, chart: StatisticsChart) {
             }
         }
         Text(dataset.minimum.toString(), style = MaterialTheme.typography.labelSmall)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(startLabel, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
             Text(
-                statisticsDate(dataset.points.first().unixMs),
-                style = MaterialTheme.typography.labelSmall,
-            )
-            Text(
-                statisticsDate(dataset.points.last().unixMs - 1),
+                endLabel,
+                Modifier.weight(1f),
+                textAlign = TextAlign.End,
                 style = MaterialTheme.typography.labelSmall,
             )
         }
@@ -209,17 +220,9 @@ private fun StatisticsPlot(dataset: StatisticsDataset, chart: StatisticsChart) {
     }
 }
 
-private fun StatisticsTimeframe.label(): Int =
-    when (this) {
-        StatisticsTimeframe.LASTWEEK -> R.string.statistics_week
-        StatisticsTimeframe.LASTMONTH -> R.string.statistics_month
-        StatisticsTimeframe.LASTQUARTER -> R.string.statistics_quarter
-        StatisticsTimeframe.LASTYEAR -> R.string.statistics_year
-        StatisticsTimeframe.ALLTIME -> R.string.statistics_all_time
-    }
-
 private fun StatisticsTimeframe.grouping(): Int =
     when (this) {
+        StatisticsTimeframe.TODAY -> R.string.statistics_hourly
         StatisticsTimeframe.LASTWEEK,
         StatisticsTimeframe.LASTMONTH -> R.string.statistics_daily
         StatisticsTimeframe.LASTQUARTER,

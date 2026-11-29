@@ -1,9 +1,12 @@
 package app.yomoku
 
 import app.yomoku.shared.StatisticsBuckets
+import app.yomoku.shared.StatisticsTimeframe
 import app.yomoku.shared.StatisticsValues
 import java.time.Instant
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 internal enum class StatisticsChart(val title: Int, val lines: List<Int>) {
     OCCURRENCES(R.string.statistics_occurrences, listOf(R.string.statistics_occurrences)),
@@ -51,3 +54,10 @@ internal class StatisticsDataset(data: StatisticsBuckets, chart: StatisticsChart
 
 internal fun statisticsDate(unixMs: Long): String =
     Instant.ofEpochMilli(unixMs).atOffset(ZoneOffset.UTC).toLocalDate().toString()
+
+private val utcDateAndTime =
+    DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT).withZone(ZoneOffset.UTC)
+
+internal fun statisticsEndpoint(unixMs: Long, timeframe: StatisticsTimeframe): String =
+    if (timeframe == StatisticsTimeframe.TODAY) utcDateAndTime.format(Instant.ofEpochMilli(unixMs))
+    else statisticsDate(unixMs)

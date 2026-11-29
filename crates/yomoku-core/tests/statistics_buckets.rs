@@ -344,3 +344,61 @@ fn last_week_is_seven_utc_dates_with_lifetime_opening_and_inclusive_cutoff() {
         1
     );
 }
+
+#[test]
+fn today_keeps_a_full_day_across_midnight_with_clipped_utc_hours() {
+    const HOUR: i64 = 3_600_000;
+    let midnight = date("2024-03-01");
+    let cutoff = midnight + 30 * 60_000 + 123;
+    let start = date("2024-02-29") + 30 * 60_000 + 123;
+    let first_hour = date("2024-02-29") + HOUR;
+    let times = [start - 1, start, first_hour, midnight, cutoff, cutoff + 1];
+    let reading = std::array::from_fn::<_, 6, _>(|i| reading(times[i], 1 << i));
+    let statuses = std::array::from_fn::<_, 6, _>(|i| status(times[i], [i as u64 + 1, 2, 3, 4, 5]));
+    let result = statistics_buckets(Today, cutoff, &reading, &statuses).unwrap();
+    assert_eq!(result.timeframe, Today);
+    assert_eq!(result.start_unix_ms, start);
+    assert_eq!(result.end_exclusive_unix_ms, cutoff + 1);
+    assert_eq!(result.end_exclusive_unix_ms - 1 - result.start_unix_ms, DAY);
+    assert_eq!(result.opening.reading.japanese_occurrences, 1);
+    assert_eq!(result.opening.statuses, statuses[0].counts);
+    assert_eq!(result.buckets.len(), 25);
+    let mut lower = start;
+    for (index, bucket) in result.buckets.iter().enumerate() {
+        let upper = (first_hour + index as i64 * HOUR).min(cutoff + 1);
+        assert_eq!(
+            (bucket.start_unix_ms, bucket.end_exclusive_unix_ms),
+            (lower, upper)
+        );
+        let (occurrences, status_index) = match index {
+            0 => (3, 1),
+            1..=23 => (7, 2),
+            24 => (31, 4),
+            _ => unreachable!(),
+        };
+        assert_eq!(bucket.values.reading.japanese_occurrences, occurrences);
+        assert_eq!(bucket.values.statuses, statuses[status_index].counts);
+        lower = upper;
+    }
+}
+
+#[test]
+fn today_at_an_exact_hour_includes_the_cutoff_in_the_new_hour() {
+    let cutoff = date("2024-03-01");
+    let result = statistics_buckets(
+        Today,
+        cutoff,
+        &[reading(cutoff, 3)],
+        &[status(cutoff, [1, 0, 0, 0, 0])],
+    )
+    .unwrap();
+    let [prior, last] = &result.buckets[23..] else {
+        panic!("expected two final buckets");
+    };
+    assert_eq!(prior.end_exclusive_unix_ms, cutoff);
+    assert_eq!(prior.values, Default::default());
+    assert_eq!(last.start_unix_ms, cutoff);
+    assert_eq!(last.end_exclusive_unix_ms, cutoff + 1);
+    assert_eq!(last.values.reading.japanese_occurrences, 3);
+    assert_eq!(last.values.statuses.new, 1);
+}

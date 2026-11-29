@@ -49,10 +49,12 @@
     <string name="statistics_occurrences">Japanese words read</string>
     <string name="statistics_statuses">Word statuses</string>
     <string name="statistics_status_legend">%1$s: %2$s (%3$.1f%%)</string>
+    <string name="statistics_today">Today</string>
     <string name="statistics_month">Last month</string>
     <string name="statistics_quarter">Last quarter</string>
     <string name="statistics_year">Last year</string>
     <string name="statistics_all_time">All time</string>
+    <string name="statistics_hourly">Hourly · UTC · lifetime values</string>
     <string name="statistics_daily">Daily · UTC · lifetime values</string>
     <string name="statistics_weekly">Weekly · UTC · lifetime values</string>
     <string name="statistics_monthly">Monthly · UTC · lifetime values</string>

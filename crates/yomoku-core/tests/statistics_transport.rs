@@ -171,7 +171,7 @@ fn rapid_changes_coalesce_and_discard_old_successes_and_failures() {
         );
         assert_eq!(core.view().statistics.data.as_ref(), Some(&previous));
         core.process_event(Event::SetStatisticsTimeframe {
-            timeframe: Timeframe::LastMonth,
+            timeframe: Timeframe::Today,
             as_of_unix_ms: NOW + 2,
         });
         let mut final_read = resolve(
@@ -180,7 +180,7 @@ fn rapid_changes_coalesce_and_discard_old_successes_and_failures() {
             StorageResult::Failed(DocumentError::Unavailable),
         );
         assert_eq!(core.view().statistics.error, None);
-        let final_query = query(Timeframe::LastMonth, NOW + 2);
+        let final_query = query(Timeframe::Today, NOW + 2);
         assert_eq!(
             operation(&final_read),
             Some(&StorageOperation::LoadStatistics(final_query))
@@ -204,7 +204,7 @@ fn rapid_changes_coalesce_and_discard_old_successes_and_failures() {
         assert_eq!(core.view().statistics.query, Some(final_query));
         assert_eq!(
             core.view().statistics.data.unwrap().timeframe,
-            Timeframe::LastMonth
+            Timeframe::Today
         );
     }
 }

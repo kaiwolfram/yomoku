@@ -4,7 +4,8 @@ use super::{LifetimeReadingTotals, StatusTimelinePoint};
 use crate::library::WordStatusCounts;
 use serde::{Deserialize, Serialize};
 
-const DAY_MS: i64 = 86_400_000;
+const HOUR_MS: i64 = 3_600_000;
+const DAY_MS: i64 = 24 * HOUR_MS;
 // Last millisecond of Gregorian year 9999. Restrict calendar conversion and
 // allocation independently of the wider durable timestamp representation.
 const MAX_DATE_MS: i64 = 253_402_300_799_999;
@@ -19,9 +20,11 @@ pub enum StatisticsTimeframe {
     LastQuarter,
     LastYear,
     AllTime,
+    // Keep new variants at the end to preserve the wire discriminants.
+    Today,
 }
 
-/// Completed analyzed reading on one date, with repeated occurrences retained.
+/// Completed analyzed reading at one timestamp, with repeated occurrences retained.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadingTimelinePoint {
     pub completed_at_unix_ms: i64,
@@ -68,13 +71,15 @@ impl std::fmt::Display for InvalidStatisticsHistory {
 
 impl std::error::Error for InvalidStatisticsHistory {}
 
-/// Daily / Monday-start weekly / monthly end-of-bucket values. Finite ranges
-/// start at UTC midnight one/three/twelve calendar months before the supplied date,
-/// clamping its day to the target month. Include the supplied instant, exclude
-/// later events, and fill gaps. All time starts at the earliest visible event's
-/// month (the current month when empty). Input dates must be nonnegative and at
-/// most year 9999; both timelines must be strictly chronological. Reading values
-/// are per-date increments; status values are absolute validated replay results.
+/// UTC-aligned hourly, daily, Monday-start weekly, or monthly end-of-bucket
+/// values. Today starts 24 hours before the supplied instant. Last week starts
+/// six UTC dates earlier, and the other finite ranges start one, three, or
+/// twelve calendar months earlier, clamping the day to the target month.
+/// All time starts at the earliest visible event's month (the current month
+/// when empty). Include the supplied instant, exclude later events, and fill
+/// gaps. Timestamps must be nonnegative and at most year 9999; both timelines
+/// must be strictly chronological. Reading values are increments per timestamp;
+/// status values are absolute validated replay results.
 pub fn statistics_buckets(
     timeframe: StatisticsTimeframe,
     as_of_unix_ms: i64,
@@ -91,6 +96,7 @@ pub fn statistics_buckets(
     )?;
     let today = Date::from_day(as_of_unix_ms / DAY_MS);
     let start = match timeframe {
+        StatisticsTimeframe::Today => as_of_unix_ms - DAY_MS,
         StatisticsTimeframe::LastWeek => (as_of_unix_ms / DAY_MS - 6) * DAY_MS,
         StatisticsTimeframe::LastMonth => today.months_before(1).day_number() * DAY_MS,
         StatisticsTimeframe::LastQuarter => today.months_before(3).day_number() * DAY_MS,
@@ -144,6 +150,7 @@ pub fn statistics_buckets(
     while cursor < end {
         let day = cursor / DAY_MS;
         let boundary = match timeframe {
+            StatisticsTimeframe::Today => (cursor / HOUR_MS + 1) * HOUR_MS,
             StatisticsTimeframe::LastWeek | StatisticsTimeframe::LastMonth => (day + 1) * DAY_MS,
             StatisticsTimeframe::LastQuarter | StatisticsTimeframe::LastYear => {
                 // 1970-01-01 was Thursday, index 3 when Monday is zero.

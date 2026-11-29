@@ -134,7 +134,7 @@ class StatisticsProductionTest {
         idle()
         assertSame(original, core())
         assertEquals(query, core().view.statistics.query)
-        assertEquals(StatisticsTimeframe.ALLTIME, core().view.statistics.timeframe)
+        assertEquals(StatisticsTimeframe.TODAY, core().view.statistics.timeframe)
         compose.onNodeWithTag("statistics_card_OCCURRENCES").assertIsDisplayed()
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithTag("screen_title").assertTextEquals("Settings")
@@ -143,6 +143,13 @@ class StatisticsProductionTest {
         idle()
         compose.onNodeWithTag("statistics_card_OCCURRENCES").assertIsDisplayed()
         assertEquals(query, core().view.statistics.query)
+        assertEquals(completed, totals())
+        compose.onNode(hasText("Library") and hasClickAction()).performClick()
+        idle()
+        val reentered = visit()
+        assertEquals(StatisticsTimeframe.TODAY, reentered.timeframe)
+        assertEquals(86_400_000L, reentered.endExclusiveUnixMs - 1 - reentered.startUnixMs)
+        assertTrue(reentered.endExclusiveUnixMs - 1 > checkNotNull(query).asOfUnixMs)
         assertEquals(completed, totals())
     }
 }

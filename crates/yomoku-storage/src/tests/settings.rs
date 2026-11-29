@@ -199,7 +199,7 @@ fn statistics_timeframe_defaults_to_last_week_and_reopens_with_other_settings() 
     let mut storage = Storage::open(database.path()).unwrap();
     assert_eq!(storage.statistics_timeframe().unwrap(), LastWeek);
     storage.save_page_length(PageLength::Characters750).unwrap();
-    for value in [LastWeek, LastMonth, LastQuarter, LastYear, AllTime] {
+    for value in [LastWeek, LastMonth, LastQuarter, LastYear, AllTime, Today] {
         assert_eq!(storage.save_statistics_timeframe(value).unwrap(), value);
         drop(storage);
         storage = Storage::open(database.path()).unwrap();
@@ -229,6 +229,33 @@ fn statistics_timeframe_defaults_to_last_week_and_reopens_with_other_settings() 
         storage.save_statistics_timeframe(LastWeek),
         Err(StorageError::InvalidSettings)
     ));
+}
+
+#[test]
+fn statistics_today_migration_preserves_the_version_one_preference() {
+    use yomoku_core::statistics::StatisticsTimeframe::{LastQuarter, Today};
+
+    let database = TestDatabase::new();
+    let mut connection = Connection::open(database.path()).unwrap();
+    migrate(&mut connection, &MIGRATIONS[..1]).unwrap();
+    connection
+        .execute(
+            "UPDATE statistics_settings SET timeframe = 'last_quarter'",
+            [],
+        )
+        .unwrap();
+    assert!(connection
+        .execute("UPDATE statistics_settings SET timeframe = 'today'", [])
+        .is_err());
+    drop(connection);
+
+    let mut storage = Storage::open(database.path()).unwrap();
+    assert_eq!(storage.schema_version().unwrap(), 2);
+    assert_eq!(storage.statistics_timeframe().unwrap(), LastQuarter);
+    assert_eq!(storage.save_statistics_timeframe(Today).unwrap(), Today);
+    drop(storage);
+    let storage = Storage::open(database.path()).unwrap();
+    assert_eq!(storage.statistics_timeframe().unwrap(), Today);
 }
 
 #[test]

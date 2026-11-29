@@ -88,22 +88,72 @@ class StatisticsScreenTest {
         val y = vertical()
         compose.onNodeWithTag("statistics_timeframe").performTouchInput { click() }
         compose.onNodeWithTag("statistics_timeframe_ALLTIME").assertIsSelected()
-        compose.onNodeWithTag("statistics_timeframe_LASTMONTH").performClick()
-        compose.onNodeWithTag("statistics_timeframe_LASTMONTH").assertDoesNotExist()
+        compose.onNodeWithTag("statistics_timeframe_TODAY").performClick()
+        compose.onNodeWithTag("statistics_timeframe_TODAY").assertDoesNotExist()
         assertEquals(
-            StatisticsTimeframe.LASTMONTH,
+            StatisticsTimeframe.TODAY,
             (events.last() as Event.SetStatisticsTimeframe).timeframe,
         )
         compose.runOnUiThread {
             frame.value =
                 frame.value.copy(
                     statistics =
-                        frame.value.statistics.copy(timeframe = StatisticsTimeframe.LASTMONTH)
+                        frame.value.statistics.copy(
+                            timeframe = StatisticsTimeframe.TODAY,
+                            data = statisticsFixture(StatisticsTimeframe.TODAY),
+                        )
                 )
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("statistics_timeframe").assertTextContains("Last month")
+        compose.onNodeWithTag("statistics_timeframe").assertTextContains("Today")
         assertEquals(y, vertical(), 0.5f)
+    }
+
+    @Test
+    fun todayIsFirstAndBothChartsLabelTheUtcDayAndTimeAtEachEnd() {
+        val start = 1_709_166_600_123L // 2024-02-29 00:30 UTC
+        val cutoff = start + 86_400_000
+        val fixture = statisticsFixture(StatisticsTimeframe.TODAY)
+        val data =
+            fixture.copy(
+                startUnixMs = start,
+                endExclusiveUnixMs = cutoff + 1,
+                buckets =
+                    (0..24).map { hour ->
+                        val hourStart = 1_709_164_800_000L + hour * 3_600_000L
+                        StatisticsBucket(
+                            maxOf(start, hourStart),
+                            minOf(cutoff + 1, hourStart + 3_600_000L),
+                            fixture.opening,
+                        )
+                    },
+            )
+        frame.value =
+            frame.value.copy(
+                statistics =
+                    StatisticsState(
+                        StatisticsTimeframe.TODAY,
+                        StatisticsQuery(StatisticsTimeframe.TODAY, cutoff),
+                        loading = false,
+                        data = data,
+                    )
+            )
+        render()
+        compose.onNodeWithTag("statistics_timeframe").assertTextContains("Today").performClick()
+        val today = compose.onNodeWithTag("statistics_timeframe_TODAY").assertIsSelected()
+        val lastWeek = compose.onNodeWithTag("statistics_timeframe_LASTWEEK")
+        assertTrue(today.getUnclippedBoundsInRoot().top < lastWeek.getUnclippedBoundsInRoot().top)
+        today.performClick()
+        compose.onNodeWithText("Hourly · UTC · lifetime values").assertIsDisplayed()
+        val scroll = compose.onNodeWithTag("statistics_scroll")
+        StatisticsChart.entries.forEach { chart ->
+            val card = hasTestTag("statistics_card_${chart.name}")
+            for (label in listOf("2024-02-29 00:30", "2024-03-01 00:30")) {
+                val endpoint = hasText(label) and hasAnyAncestor(card)
+                scroll.performScrollToNode(endpoint)
+                compose.onNode(endpoint).assertIsDisplayed()
+            }
+        }
     }
 
     @Test

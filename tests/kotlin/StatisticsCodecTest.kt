@@ -5,6 +5,7 @@ import java.io.File
 
 internal fun verifyStatisticsCodecs(dir: String) {
     check(StatisticsTimeframe.entries[2] == StatisticsTimeframe.LASTQUARTER)
+    check(StatisticsTimeframe.entries[5] == StatisticsTimeframe.TODAY)
     StatisticsTimeframe.entries.forEachIndexed { index, timeframe ->
         val bytes = File(dir, "statistics-view-$index.bin").readBytes()
         val view = ViewModel.bincodeDeserialize(bytes)
