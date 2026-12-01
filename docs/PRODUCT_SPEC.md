@@ -25,7 +25,8 @@ must not change without user approval.
 - **Feed/Nostr is no longer planned** (user scope reduction, 2026-11-02). Remove the Feed placeholder from phone bottom navigation and the tablet rail. No relay configuration/networking, post reading, signing identity, reactions or forwarding. Section 5 retains historical requirements only.
 - **No custom dictionary entries in v1**: no editor, fallback definitions, saved custom records or custom-entry Anki export. Bundled dictionaries alone supply definitions; unmatched words show the no-match state.
 - **No in-app AI features in v1**, including BYOK API keys/provider/model settings, AI-generated definitions or translations, and AI regeneration. Do not scaffold AI merely because older design notes might mention it.
-- **Only EPUB, TXT, SRT, and pasted text**. No WebVTT `.vtt`, no ASS/SSA `.ass`, no PDF, no NHK integration, and no Android Share-intent import in v1.
+- **Only EPUB, TXT, SRT, and pasted text**. No WebVTT `.vtt`, no ASS/SSA `.ass`, no PDF, and no Android Share-intent import in v1.
+- **NHK Easy import is not planned** (2026-12-01). In a fresh anonymous session, NHK's front-page article list returned HTTP 401 and the article page showed an NHK ONE usage confirmation. Direct import could therefore leave a fresh install with an empty feed and no way to populate its cache.
 - Nostr multi-device sync, Blossom cloud backups, and manual encrypted backup and restore are outside v1 scope.
 - No full-text book search, no bookmarks, no editing of imported content, no in-app audio/video players, no custom goals or streaks, and no calendar heatmap.
 - An online marketing site is not part of the essential Android MVP. Concentrate on the app and tests first.
