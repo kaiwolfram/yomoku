@@ -21,6 +21,7 @@ import app.yomoku.shared.AnkiPreflightResult
 import app.yomoku.shared.AnkiSetupPhase
 import app.yomoku.shared.ContentRoute
 import app.yomoku.shared.Event
+import app.yomoku.shared.FeedbackStatus
 import app.yomoku.shared.Requests
 import app.yomoku.shared.ShellEffect
 import app.yomoku.shared.ViewModel
@@ -185,6 +186,7 @@ internal class CoreSession(
             !closing &&
                 !backupInProgress &&
                 view.settingsOpen &&
+                !view.feedbackOpen &&
                 !view.backupStorageBusy &&
                 !ankiPermissionPending &&
                 view.ankiExport == null &&
@@ -430,7 +432,8 @@ internal class CoreSession(
                 !view.storageBusy &&
                     !view.completionSavePending &&
                     !cancellationPending &&
-                    !backupInProgress
+                    !backupInProgress &&
+                    view.feedbackStatus != FeedbackStatus.SENDING
             ) {
                 cancelCloseRetry()
                 isClosed = true
@@ -438,7 +441,11 @@ internal class CoreSession(
                 cancellationExecutor.shutdown()
                 ankiExecutor.shutdown()
                 onClosed?.invoke()
-            } else if (!view.storageBusy && !backupInProgress) {
+            } else if (
+                !view.storageBusy &&
+                    !backupInProgress &&
+                    view.feedbackStatus != FeedbackStatus.SENDING
+            ) {
                 // onCleared has no UI left for Retry. Keep the exact core obligation alive.
                 scheduleCloseRetry(1_000L)
             }

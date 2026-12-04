@@ -158,7 +158,7 @@ fn old_release_snapshot_migrates_and_corrupt_candidates_leave_destination_intact
     drop(old);
     Storage::restore_backup_snapshot(&target.path(), &snapshot.path()).unwrap();
     let restored = Storage::open(target.path()).unwrap();
-    assert_eq!(restored.schema_version().unwrap(), 2);
+    assert_eq!(restored.schema_version().unwrap(), 3);
     assert_eq!(
         restored.statistics_timeframe().unwrap(),
         StatisticsTimeframe::AllTime
@@ -167,7 +167,8 @@ fn old_release_snapshot_migrates_and_corrupt_candidates_leave_destination_intact
         history(&snapshot.path()),
         [
             (1, MIGRATIONS[0].name.to_owned()),
-            (2, MIGRATIONS[1].name.to_owned())
+            (2, MIGRATIONS[1].name.to_owned()),
+            (3, MIGRATIONS[2].name.to_owned()),
         ]
     );
     drop(restored);
@@ -201,6 +202,77 @@ fn old_release_snapshot_migrates_and_corrupt_candidates_leave_destination_intact
         Err(BackupError::InvalidBackup)
     );
     assert_eq!(fs::read(target.path()).unwrap(), before);
+}
+
+#[test]
+fn restored_feedback_identity_comes_from_the_backup_and_invalid_keys_are_rejected() {
+    let source = TestDatabase::new();
+    let target = TestDatabase::new();
+    let snapshot = TestDatabase::new();
+    let legacy_snapshot = TestDatabase::new();
+    let storage = Storage::open(source.path()).unwrap();
+    assert!(storage.load_feedback_signing_keys().unwrap().is_none());
+    let keys = storage.feedback_signing_keys().unwrap();
+    let public_key = keys.public_key();
+    let encrypted: String = storage
+        .connection
+        .query_row("SELECT encrypted_nsec FROM feedback_identity", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert!(encrypted.starts_with("ncryptsec1"));
+    storage.create_backup_snapshot(&snapshot.path()).unwrap();
+    drop(storage);
+    assert_eq!(
+        Storage::open(source.path())
+            .unwrap()
+            .feedback_signing_keys()
+            .unwrap()
+            .public_key(),
+        public_key
+    );
+
+    let previous_key = Storage::open(target.path())
+        .unwrap()
+        .feedback_signing_keys()
+        .unwrap()
+        .public_key();
+    assert_ne!(previous_key, public_key);
+    Storage::restore_backup_snapshot(&target.path(), &snapshot.path()).unwrap();
+    assert_eq!(
+        Storage::open(target.path())
+            .unwrap()
+            .feedback_signing_keys()
+            .unwrap()
+            .public_key(),
+        public_key
+    );
+
+    let invalid = Connection::open(snapshot.path()).unwrap();
+    invalid
+        .execute(
+            "UPDATE feedback_identity SET encrypted_nsec = 'x' || substr(encrypted_nsec, 2)",
+            [],
+        )
+        .unwrap();
+    drop(invalid);
+    let before = fs::read(target.path()).unwrap();
+    assert_eq!(
+        Storage::restore_backup_snapshot(&target.path(), &snapshot.path()),
+        Err(BackupError::InvalidBackup)
+    );
+    assert_eq!(fs::read(target.path()).unwrap(), before);
+
+    let mut legacy = Connection::open(legacy_snapshot.path()).unwrap();
+    migrate(&mut legacy, &MIGRATIONS[..2]).unwrap();
+    drop(legacy);
+    Storage::restore_backup_snapshot(&target.path(), &legacy_snapshot.path()).unwrap();
+    let restored = Storage::open(target.path()).unwrap();
+    assert!(restored.load_feedback_signing_keys().unwrap().is_none());
+    assert_ne!(
+        restored.feedback_signing_keys().unwrap().public_key(),
+        public_key
+    );
 }
 
 #[test]

@@ -68,12 +68,17 @@ class MainActivity : ComponentActivity() {
                 BackHandler(
                     enabled =
                         owner.backups.active ||
+                            core.view.feedbackOpen ||
                             core.view.settingsOpen ||
                             core.view.contentRoute != ContentRoute.MAIN
                 ) {
                     if (!owner.backups.active) {
                         core.dispatch(
-                            if (core.view.settingsOpen) Event.CloseSettings else Event.CloseDocument
+                            when {
+                                core.view.feedbackOpen -> Event.CloseFeedback
+                                core.view.settingsOpen -> Event.CloseSettings
+                                else -> Event.CloseDocument
+                            }
                         )
                     }
                 }

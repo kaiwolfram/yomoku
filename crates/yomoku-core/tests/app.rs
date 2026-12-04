@@ -81,7 +81,7 @@ fn storage_commands_are_serialized_while_navigation_remains_available() {
         .iter_mut()
         .find_map(|effect| match effect {
             Effect::Storage(request) => Some(request),
-            Effect::Render(_) | Effect::AnkiExportPreflight(_) | Effect::AnkiLive(_) => None,
+            _ => None,
         })
         .unwrap();
     assert_eq!(request.operation, StorageOperation::List);
@@ -117,6 +117,7 @@ fn starts_in_library() {
             book_completion_notice: None,
             destination: Destination::Library,
             settings_open: false,
+            feedback_status: None,
             documents: vec![],
             library_sort: Default::default(),
             storage_busy: false,

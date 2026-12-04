@@ -10,6 +10,7 @@ use yomoku_core::app::{Effect, Yomoku};
 
 mod backup;
 mod epub_assets;
+mod feedback;
 mod storage;
 #[cfg(feature = "storage-measurements")]
 pub mod storage_measurements;
@@ -37,13 +38,18 @@ impl From<Effect> for ShellEffect {
             Effect::AnkiExportPreflight(request) => Self::AnkiExportPreflight(request),
             Effect::AnkiLive(request) => Self::AnkiLive(request),
             Effect::Storage(_) => unreachable!("storage effects are consumed by Rust middleware"),
+            Effect::PublishFeedback(_) => {
+                unreachable!("feedback effects are consumed by Rust middleware")
+            }
         }
     }
 }
 
-/// SQLite effects stay native; render and typed Anki provider requests cross FFI.
-pub type EffectRouter =
-    MapEffectLayer<HandleEffectLayer<Core<Yomoku>, StorageEffects>, ShellEffect>;
+/// Storage and feedback effects stay native. Render and typed Anki requests cross FFI.
+pub type EffectRouter = MapEffectLayer<
+    HandleEffectLayer<HandleEffectLayer<Core<Yomoku>, StorageEffects>, feedback::FeedbackEffects>,
+    ShellEffect,
+>;
 
 /// Production effective reader, sharing the import and dictionary
 /// loaders, SQLite FIFO and lifecycle. NativeBridge selects this router; every
@@ -54,12 +60,15 @@ pub fn effect_router(
     word_loader: WordDictionaryLoader,
 ) -> std::io::Result<(EffectRouter, AnalyzerLifecycle)> {
     let (effects, lifecycle) = StorageEffects::new(database_path, loader, word_loader)?;
-    Ok((
-        Core::<Yomoku>::new()
-            .handle_effects_using(effects)
-            .map_effect(),
-        lifecycle,
-    ))
+    Ok((router(effects), lifecycle))
+}
+
+fn router(effects: StorageEffects) -> EffectRouter {
+    let feedback = effects.feedback_effects();
+    Core::<Yomoku>::new()
+        .handle_effects_using(effects)
+        .handle_effects_using(feedback)
+        .map_effect()
 }
 
 /// Opt-in host diagnostics on the same effective-reader worker and core.
@@ -73,10 +82,5 @@ pub fn effect_router_with_measured_effective_reader(
 ) -> std::io::Result<(EffectRouter, AnalyzerLifecycle)> {
     let (mut effects, lifecycle) = StorageEffects::new(database_path, loader, word_loader)?;
     effects.measurements = Some(observer);
-    Ok((
-        Core::<Yomoku>::new()
-            .handle_effects_using(effects)
-            .map_effect(),
-        lifecycle,
-    ))
+    Ok((router(effects), lifecycle))
 }

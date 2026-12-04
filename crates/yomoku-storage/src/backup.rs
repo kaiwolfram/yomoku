@@ -81,6 +81,9 @@ fn validated_snapshot(path: &Path) -> Result<Storage, BackupError> {
         .anki_default_deck()
         .map_err(|_| BackupError::InvalidBackup)?;
     storage
+        .load_feedback_signing_keys()
+        .map_err(|_| BackupError::InvalidBackup)?;
+    storage
         .list_documents()
         .map_err(|_| BackupError::InvalidBackup)?;
     Ok(storage)

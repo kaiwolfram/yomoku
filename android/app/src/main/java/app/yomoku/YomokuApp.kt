@@ -46,6 +46,7 @@ import app.yomoku.shared.AnkiSettingsView
 import app.yomoku.shared.ContentRoute
 import app.yomoku.shared.Destination
 import app.yomoku.shared.Event
+import app.yomoku.shared.FeedbackStatus
 import app.yomoku.shared.LibrarySort
 import app.yomoku.shared.StatisticsState
 import app.yomoku.shared.StatisticsTimeframe
@@ -83,6 +84,13 @@ internal fun YomokuApp(
     val runningBackup = (backups?.state as? BackupState.Running)?.operation
     ReaderCompletionToast(view, dispatch, toasts::show)
     AnkiAddedToast(view, dispatch, toasts::show)
+    val feedbackSent = stringResource(R.string.feedback_sent)
+    LaunchedEffect(view.feedbackStatus) {
+        if (view.feedbackStatus == FeedbackStatus.SENT) {
+            dispatch(Event.DismissFeedbackSent)
+            toasts.show(feedbackSent)
+        }
+    }
     var pasteText by rememberSaveable { mutableStateOf("") }
     val vocabularyScroll =
         rememberSaveable(sessionKey, view.vocabulary.query, saver = LazyListState.Saver) {
@@ -96,7 +104,7 @@ internal fun YomokuApp(
             runningBackup != null || appIsLoading(view, ankiDecks, importActive)
         )
     val mainContent = view.contentRoute == ContentRoute.MAIN
-    val showNavigation = mainContent
+    val showNavigation = mainContent && !view.feedbackOpen
     var completionOrigin by remember(sessionKey) { mutableStateOf<Offset?>(null) }
     var overlayPosition by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(
@@ -113,6 +121,7 @@ internal fun YomokuApp(
                     title = {
                         Text(
                             when {
+                                view.feedbackOpen -> stringResource(R.string.give_feedback)
                                 view.settingsOpen -> stringResource(R.string.settings_title)
                                 view.contentRoute == ContentRoute.PASTE ->
                                     stringResource(R.string.paste_title)
@@ -128,6 +137,7 @@ internal fun YomokuApp(
                     actions = {
                         if (
                             mainContent &&
+                                !view.feedbackOpen &&
                                 !view.settingsOpen &&
                                 view.destination == Destination.LIBRARY
                         ) {
@@ -144,15 +154,27 @@ internal fun YomokuApp(
                         } else if (loadingVisible) {
                             AppLoadingIndicator()
                         }
-                        if (!view.settingsOpen && view.contentRoute == ContentRoute.READER) {
+                        if (
+                            !view.feedbackOpen &&
+                                !view.settingsOpen &&
+                                view.contentRoute == ContentRoute.READER
+                        ) {
                             key(sessionKey, view.reader?.documentId) {
                                 ReaderTypographyMenu(view, dispatch)
                             }
                         }
                     },
                     navigationIcon = {
-                        if (!view.settingsOpen && !mainContent) {
-                            IconButton(onClick = { dispatch(Event.CloseDocument) }) {
+                        if (view.feedbackOpen || (!view.settingsOpen && !mainContent)) {
+                            IconButton(
+                                enabled = view.feedbackStatus != FeedbackStatus.SENDING,
+                                onClick = {
+                                    dispatch(
+                                        if (view.feedbackOpen) Event.CloseFeedback
+                                        else Event.CloseDocument
+                                    )
+                                },
+                            ) {
                                 Icon(
                                     painterResource(R.drawable.ic_arrow_back),
                                     contentDescription = stringResource(R.string.back),
@@ -218,6 +240,8 @@ internal fun YomokuApp(
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     when {
+                        view.feedbackOpen ->
+                            FeedbackScreen(checkNotNull(view.feedbackStatus), dispatch)
                         view.settingsOpen ->
                             SettingsScreen(
                                 view,

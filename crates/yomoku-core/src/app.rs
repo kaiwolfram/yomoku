@@ -15,6 +15,7 @@ mod pending_storage;
 mod reader_layout_tests;
 use pending_storage::{DocumentRequest, PendingStorage};
 mod dictionary_lookup;
+mod feedback;
 #[cfg(test)]
 mod file_import_tests;
 mod statistics;
@@ -32,6 +33,7 @@ use crate::{
         EffectiveReaderSelection, EffectiveReaderSession, EffectiveReaderWordState,
         EffectiveStatusState,
     },
+    feedback::{FeedbackDraft, FeedbackResult, FeedbackStatus, PublishFeedback},
     imports::{EpubImport, SrtImport, TxtImport},
     library::{valid_document_title, LibraryRenameState, LibrarySort, LibraryWordDistribution},
     pagination::{PageLayout, PageLength, ReadingPosition},
@@ -105,6 +107,8 @@ pub struct Model {
     statistics_preference_error: Option<DocumentError>,
     destination: Destination,
     settings_open: bool,
+    feedback_status: Option<FeedbackStatus>,
+    feedback_attempt: Option<PublishFeedback>,
     documents: Vec<LibraryDocument>,
     library_sort: LibrarySort,
     library_word_distributions: Option<Vec<LibraryWordDistribution>>,
@@ -276,6 +280,14 @@ pub enum Event {
         document_id: DocumentId,
         is_read: bool,
     },
+    OpenFeedback,
+    CloseFeedback,
+    EditFeedback,
+    SendFeedback {
+        draft: FeedbackDraft,
+        created_at: u64,
+    },
+    DismissFeedbackSent,
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
     AnkiEntryChecked(
@@ -355,6 +367,9 @@ pub enum Event {
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
     DictionaryLookupFinished(crate::anki::AnkiSelection, StorageResult),
+    #[serde(skip)]
+    #[cfg_attr(feature = "facet_typegen", facet(skip))]
+    FeedbackFinished(#[cfg_attr(feature = "facet_typegen", facet(opaque))] FeedbackResult),
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -401,6 +416,7 @@ pub struct ViewModel {
     pub effective_reader_tokens: Option<EffectiveReaderPage>,
     pub effective_reader_word: Option<EffectiveReaderWordState>,
     pub effective_reader_status: Option<EffectiveStatusState>,
+    pub feedback_status: Option<FeedbackStatus>,
 }
 
 #[effect]
@@ -410,6 +426,7 @@ pub enum Effect {
 
     AnkiExportPreflight(crate::anki::AnkiPreflightOperation),
     AnkiLive(crate::anki::AnkiLiveOperation),
+    PublishFeedback(PublishFeedback),
 }
 
 #[derive(Default)]
@@ -422,6 +439,9 @@ impl App for Yomoku {
     type Effect = Effect;
 
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
+        if let Some(command) = self.update_feedback(&event, model) {
+            return command;
+        }
         if let Some(command) = self.update_anki_settings(&event, model) {
             return command;
         }
@@ -1065,6 +1085,12 @@ impl App for Yomoku {
             | Event::SetStatisticsTimeframe { .. }
             | Event::RetryStatistics
             | Event::StatisticsFinished(..)
+            | Event::OpenFeedback
+            | Event::CloseFeedback
+            | Event::EditFeedback
+            | Event::SendFeedback { .. }
+            | Event::FeedbackFinished(_)
+            | Event::DismissFeedbackSent
             | Event::CheckAnkiSetup(_)
             | Event::LoadReaderAnkiEntries(_)
             | Event::AddReaderAnkiEntry { .. }
@@ -1131,6 +1157,7 @@ impl App for Yomoku {
             effective_reader_tokens: model.effective_reader.page().cloned(),
             effective_reader_word: Some(model.effective_reader.word_state()),
             effective_reader_status: Some(model.effective_reader.status_state()),
+            feedback_status: model.feedback_status,
         }
     }
 }

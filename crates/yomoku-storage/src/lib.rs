@@ -12,6 +12,7 @@ mod effective_status;
 mod encounters;
 mod epub;
 mod epub_assets;
+mod feedback;
 mod files;
 mod import_cancellation;
 mod imports;
@@ -59,6 +60,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "0002_statistics_today",
         sql: include_str!("../migrations/0002_statistics_today.sql"),
     },
+    Migration {
+        version: 3,
+        name: "0003_feedback_identity",
+        sql: include_str!("../migrations/0003_feedback_identity.sql"),
+    },
 ];
 
 /// Failures are returned to the runtime; opening never resets a database.
@@ -74,6 +80,7 @@ pub enum StorageError {
     InvalidVocabulary,
     InvalidStatistics,
     InvalidAnalysis,
+    InvalidFeedbackIdentity,
 }
 
 impl fmt::Display for StorageError {
@@ -96,6 +103,7 @@ impl fmt::Display for StorageError {
             Self::InvalidVocabulary => f.write_str("invalid vocabulary value or stored entry"),
             Self::InvalidStatistics => f.write_str("invalid statistics history or calendar date"),
             Self::InvalidAnalysis => f.write_str("invalid analysis or segmentation override"),
+            Self::InvalidFeedbackIdentity => f.write_str("invalid feedback signing identity"),
         }
     }
 }

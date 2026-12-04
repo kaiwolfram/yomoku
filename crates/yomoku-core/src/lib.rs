@@ -10,6 +10,7 @@ pub mod document;
 pub mod effective_reader;
 pub mod effective_session;
 pub mod effective_storage;
+pub mod feedback;
 pub mod imports;
 pub mod library;
 pub mod pagination;

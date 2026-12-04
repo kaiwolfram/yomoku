@@ -10,6 +10,7 @@ use std::{
 use crux_core::middleware::{EffectMiddleware, EffectResolver};
 use yomoku_core::{
     document::{DocumentId, PasteText},
+    feedback::{FeedbackResult, PublishFeedback},
     reader_images::ReaderImageAsset,
     storage::{DocumentError, StorageOperation, StorageResult},
 };
@@ -30,6 +31,7 @@ mod effective_tests;
 
 pub(crate) enum Job {
     Backup(crate::BackupOperation, crate::backup::BackupCallback),
+    Feedback(PublishFeedback, EffectResolver<FeedbackResult>),
     EpubCover(DocumentId, crate::epub_assets::CoverCallback),
     EpubAsset(
         DocumentId,
@@ -54,6 +56,10 @@ pub struct StorageEffects {
 }
 
 impl StorageEffects {
+    pub(crate) fn feedback_effects(&self) -> crate::feedback::FeedbackEffects {
+        crate::feedback::FeedbackEffects(self.sender.as_ref().clone())
+    }
+
     pub fn new(
         path: PathBuf,
         loader: AnalyzerLoader,
@@ -80,9 +86,41 @@ impl StorageEffects {
             .spawn(move || {
                 let mut storage = None;
                 let mut dictionary = None;
+                let mut feedback_runtime = None;
                 let mut imports = Imports::new(loader);
                 while let Ok(job) = receiver.recv() {
                     match job {
+                        Job::Feedback(operation, mut resolver) => {
+                            let keys = (|| {
+                                if storage.is_none() {
+                                    storage = Some(Storage::open(&path)?);
+                                }
+                                storage
+                                    .as_ref()
+                                    .expect("opened storage")
+                                    .feedback_signing_keys()
+                            })();
+                            let Ok(keys) = keys else {
+                                resolver.resolve(FeedbackResult::SigningFailed);
+                                continue;
+                            };
+                            if feedback_runtime.is_none() {
+                                feedback_runtime = tokio::runtime::Builder::new_multi_thread()
+                                    .worker_threads(1)
+                                    .thread_name("yomoku-feedback")
+                                    .enable_all()
+                                    .build()
+                                    .ok();
+                            }
+                            if let Some(runtime) = &feedback_runtime {
+                                runtime.spawn(async move {
+                                    resolver
+                                        .resolve(crate::feedback::publish(operation, keys).await);
+                                });
+                            } else {
+                                resolver.resolve(FeedbackResult::DeliveryFailed);
+                            }
+                        }
                         Job::Backup(operation, callback) => {
                             use crate::{BackupError, BackupOperation};
                             let result = match operation {
@@ -438,6 +476,7 @@ pub(crate) fn map_error(error: StorageError) -> DocumentError {
         | StorageError::InvalidVocabulary
         | StorageError::InvalidStatistics
         | StorageError::InvalidAnalysis
+        | StorageError::InvalidFeedbackIdentity
         | StorageError::UnrecognizedDatabase => DocumentError::IncompatibleDatabase,
     }
 }

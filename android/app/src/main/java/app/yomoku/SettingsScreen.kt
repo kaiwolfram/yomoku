@@ -163,6 +163,9 @@ internal fun SettingsScreen(
         SettingsSectionHeading(stringResource(R.string.settings_about))
         SettingsDescription(stringResource(R.string.settings_about_description))
         Column {
+            SettingsActionRow(stringResource(R.string.give_feedback), runningBackup == null) {
+                dispatch(Event.OpenFeedback)
+            }
             SettingsActionRow(stringResource(R.string.sudachi_notices_title)) { showNotices = true }
             SettingsActionRow(stringResource(R.string.word_dictionary_notices_title)) {
                 showWordNotices = true

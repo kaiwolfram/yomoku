@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import app.yomoku.shared.AnkiExportPhase
 import app.yomoku.shared.AnkiSettingsPhase
 import app.yomoku.shared.AnkiSetupPhase
+import app.yomoku.shared.FeedbackStatus
 import app.yomoku.shared.ViewModel
 import kotlinx.coroutines.delay
 
@@ -29,6 +30,7 @@ internal fun appIsLoading(
 ): Boolean =
     importActive ||
         view.storageBusy ||
+        view.feedbackStatus == FeedbackStatus.SENDING ||
         view.vocabulary.loading ||
         view.statistics.loading ||
         view.ankiSettings.phase == AnkiSettingsPhase.LOADING ||

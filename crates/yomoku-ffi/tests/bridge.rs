@@ -82,3 +82,47 @@ fn bridge_instances_have_independent_state() {
     assert_eq!(view(&bridge()).destination, Destination::Library);
     assert_eq!(view(&first).destination, Destination::Statistics);
 }
+
+#[test]
+fn feedback_events_use_the_native_router_and_return_signing_failure() {
+    use std::{path::Path, sync::mpsc, time::Duration};
+    use yomoku_core::feedback::{FeedbackCategory, FeedbackDraft, FeedbackStatus};
+
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml/unavailable.sqlite3");
+    let (send, receive) = mpsc::channel();
+    let (bridge, _) = support::bridge(path, move |result| send.send(result).unwrap()).unwrap();
+
+    for event in [
+        Event::OpenSettings,
+        Event::OpenFeedback,
+        Event::SendFeedback {
+            draft: FeedbackDraft {
+                category: FeedbackCategory::Feedback,
+                title: "Test".into(),
+                body: "Test details".into(),
+                versions: None,
+            },
+            created_at: 42,
+        },
+    ] {
+        let mut bytes = Vec::new();
+        BincodeFfiFormat::serialize(&mut bytes, &event).unwrap();
+        let requests: Requests<ShellEffectFfi> =
+            BincodeFfiFormat::deserialize(&bridge.update(&bytes).unwrap()).unwrap();
+        assert!(requests
+            .0
+            .iter()
+            .all(|request| matches!(request.effect, ShellEffectFfi::Render(_))));
+    }
+
+    let result = receive
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    let requests: Requests<ShellEffectFfi> = BincodeFfiFormat::deserialize(&result).unwrap();
+    assert!(matches!(requests.0[0].effect, ShellEffectFfi::Render(_)));
+    assert_eq!(
+        view(&bridge).feedback_status,
+        Some(FeedbackStatus::SigningFailed)
+    );
+}

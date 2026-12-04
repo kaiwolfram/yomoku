@@ -102,7 +102,7 @@ fn history(path: &Path) -> Vec<(i64, String)> {
 fn current_schema_has_only_release_tables_and_reopens_without_writes() {
     let database = TestDatabase::new();
     let storage = Storage::open(database.path()).unwrap();
-    assert_eq!(storage.schema_version().unwrap(), 2);
+    assert_eq!(storage.schema_version().unwrap(), 3);
     let tables: Vec<String> = storage.connection.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
     let mut expected = vec![
         "sources",
@@ -130,6 +130,7 @@ fn current_schema_has_only_release_tables_and_reopens_without_writes() {
         "reader_settings",
         "anki_settings",
         "statistics_settings",
+        "feedback_identity",
         "schema_migrations",
     ];
     expected.sort();
@@ -210,6 +211,7 @@ fn current_schema_has_only_release_tables_and_reopens_without_writes() {
         [
             (1, "0001_release_initial_schema".into()),
             (2, "0002_statistics_today".into()),
+            (3, "0003_feedback_identity".into()),
         ]
     );
     assert_eq!(
@@ -232,7 +234,7 @@ fn current_schema_has_only_release_tables_and_reopens_without_writes() {
     let bytes = fs::read(database.path()).unwrap();
     for _ in 0..3 {
         let storage = Storage::open(database.path()).unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 2);
+        assert_eq!(storage.schema_version().unwrap(), 3);
         assert!(storage
             .connection
             .pragma_query_value(None, "foreign_keys", |r| r.get::<_, bool>(0))
@@ -251,7 +253,7 @@ fn concurrent_initialization_records_each_migration_once() {
             let path = database.path();
             scope.spawn(move || {
                 barrier.wait();
-                assert_eq!(Storage::open(path).unwrap().schema_version().unwrap(), 2);
+                assert_eq!(Storage::open(path).unwrap().schema_version().unwrap(), 3);
             });
         }
     });
@@ -260,6 +262,7 @@ fn concurrent_initialization_records_each_migration_once() {
         [
             (1, "0001_release_initial_schema".into()),
             (2, "0002_statistics_today".into()),
+            (3, "0003_feedback_identity".into()),
         ]
     );
 }

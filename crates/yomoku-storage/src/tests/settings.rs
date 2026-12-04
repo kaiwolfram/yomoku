@@ -250,7 +250,7 @@ fn statistics_today_migration_preserves_the_version_one_preference() {
     drop(connection);
 
     let mut storage = Storage::open(database.path()).unwrap();
-    assert_eq!(storage.schema_version().unwrap(), 2);
+    assert_eq!(storage.schema_version().unwrap(), 3);
     assert_eq!(storage.statistics_timeframe().unwrap(), LastQuarter);
     assert_eq!(storage.save_statistics_timeframe(Today).unwrap(), Today);
     drop(storage);

@@ -16,13 +16,13 @@ must not change without user approval.
 
 ## 1. Product scope and priorities
 
-**v1 includes:** native Android app, native Japanese reader, local library of imported EPUB/TXT/SRT and pasted text, offline word segmentation and dictionaries, vocabulary status workflows, historical reading/vocabulary statistics, optional AnkiDroid integration, configurable settings, manual backups, and release tooling.
+**v1 includes:** native Android app, native Japanese reader, local library of imported EPUB/TXT/SRT and pasted text, offline word segmentation and dictionaries, vocabulary status workflows, historical reading/vocabulary statistics, optional AnkiDroid integration, configurable settings, public feedback, manual backups, and release tooling.
 
 **Important late scope changes that override earlier brainstorming:**
 
 - **Remove statistics details and reading-time tracking** (user scope reduction, 2026-11-04): Statistics is an overview only; do not collect, persist or aggregate reading durations. Keep the two charts and existing timeframe filters.
 - **Remove Known forms statistics** (user scope reduction, 2026-10-31): no separate Known surface/dictionary-form chart or dedicated dictionary-form aggregation storage. The five-status vocabulary chart still includes Known.
-- **Feed/Nostr is no longer planned** (user scope reduction, 2026-11-02). Remove the Feed placeholder from phone bottom navigation and the tablet rail. No relay configuration/networking, post reading, signing identity, reactions or forwarding. Section 5 retains historical requirements only.
+- **Feed is no longer planned** (user scope reduction, 2026-11-02). Section 5 retains historical requirements for the Feed. Settings uses Nostr for public feedback.
 - **No custom dictionary entries in v1**: no editor, fallback definitions, saved custom records or custom-entry Anki export. Bundled dictionaries alone supply definitions; unmatched words show the no-match state.
 - **No in-app AI features in v1**, including BYOK API keys/provider/model settings, AI-generated definitions or translations, and AI regeneration. Do not scaffold AI merely because older design notes might mention it.
 - **Only EPUB, TXT, SRT, and pasted text**. No WebVTT `.vtt`, no ASS/SSA `.ass`, no PDF, and no Android Share-intent import in v1.
@@ -43,7 +43,7 @@ must not change without user approval.
 - **Japanese analysis:** Rust **Sudachi.rs**, bundled **Sudachi Full dictionary**, one production reader using stored **Mode C with dictionary-backed import refinement** segmentation; A/B analysis is retained for dictionary components.
 - **Offline dictionary data:** bundle **JMdict (English definitions)** and **JMnedict (names)** with the APK. Version them and satisfy redistribution/attribution requirements. Both sources appear in separate sections when both match.
 - **Persistence:** SQLite, accessed from a separate Rust I/O/persistence layer using `rusqlite` / `tokio-rusqlite` as suitable. Keep SQL and Android-specific I/O **outside the pure Crux core**. Track schema migrations from the start.
-- **Rust effects:** Rust-side `EffectRouter` executes Rust I/O. The first MVP has no Nostr networking. If Nostr is resumed later, networking belongs in Rust through **`nostr-sdk`**, not duplicated in Kotlin.
+- **Rust effects:** Rust-side `EffectRouter` executes Rust I/O, including Nostr feedback delivery through **`nostr-sdk`**.
 - **Android bridge:** Kotlin handles Compose, file picker, notifications/background execution, Android Keystore, AnkiDroid provider integration, and platform APIs; expose a narrowly scoped Rust FFI interface. Prefer explicit, typed state/actions over ad hoc strings.
 - **Workstation workflow:** Gradle/Cargo CLI, terminal-based Android SDK/emulator/`adb`; **no Android Studio requirement** for normal build/test/run. Document native library build, ABI packaging, emulator setup, and release signing without committing secrets.
 - **Repository:** MIT license for original code, respecting third-party licenses; clear module boundaries; local Rust/Kotlin tests, lint, and Android builds. CI/GitHub Actions is not required (user clarification 2026-10-27). Manual approval for signed publishing. Eventual APK distribution via GitHub Releases and Zapstore, not Google Play/F-Droid for initial publishing.
@@ -163,7 +163,9 @@ they must not drive implementation unless the user explicitly reopens this scope
 
 ## 7. Local data and backup scope
 
-- Export backup and Import backup in Settings use the Android document picker. Backups are password-free and contain all persisted Yomoku data, including book content and images, reading progress and history, vocabulary, and preferences. Import validates the file and requires confirmation before atomically replacing current data. After a successful restore, the app opens Library with the restored data. Android cloud backup and device transfer exclude Yomoku app data.
+- Export backup and Import backup in Settings use the Android document picker. Backups contain all persisted Yomoku data, including book content and images, reading progress and history, vocabulary, preferences, and the feedback signing identity if generated. Import validates the file and requires confirmation before atomically replacing current data. After a successful restore, the app opens Library with the restored data. Android cloud backup and device transfer exclude Yomoku app data.
+- **Give us feedback** in Settings opens a public feedback form with a category, title, and message. Bug reports include the app and Android versions shown on the form. Send publishes a signed NIP-34 issue for the Yomoku repository to the ngit relay and the relays from the current repository announcement. A relay acknowledgment confirms delivery. If delivery cannot be confirmed, retain the form and let the user retry.
+- Generate the feedback identity on the first valid send when the database has no key. Store it as a password-encoded NIP-49 `ncryptsec` using the app's bundled password. Anyone with the backup and app can recover the key. Restore uses the identity in the restored snapshot. The next valid send generates an identity when the restored snapshot contains none.
 - Opening an incompatible development database produces an error and leaves it intact. The first release starts with schema version 1 (`0001_release_initial_schema`), which includes the Library read override and per-book word markers. The migration journal tracks the initial schema and future upgrades.
 
 ## 8. UX and other confirmed decisions

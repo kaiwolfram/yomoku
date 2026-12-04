@@ -11,12 +11,16 @@ facet_typegen = ["crux_core/facet_typegen", "yomoku-core/facet_typegen", "dep:fa
 [dependencies]
 facet = { version = "=0.46.5", optional = true }
 crux_core = "=0.20.0"
+futures = "0.3"
+nostr-sdk = "=0.45.7"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 yomoku-core = { path = "../yomoku-core" }
 serde = { version = "=1.0.229", features = ["derive"] }
 yomoku-storage = { path = "../yomoku-storage" }
 yomoku-import = { path = "../yomoku-import" }
 
 [dev-dependencies]
+nostr-sdk = { version = "=0.45.7", features = ["local-relay"] }
 yomoku-analysis = { path = "../yomoku-analysis" }
 rusqlite = { version = "=0.42.0", default-features = false, features = ["bundled"] }
 zip = { version = "=9.5.1", default-features = false, features = ["deflate-flate2"] }
