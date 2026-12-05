@@ -47,8 +47,9 @@ annotations are discarded while preserving their base text; no ruby metadata is 
 Offsets are UTF-8 byte positions at scalar boundaries, never UTF-16 indices.
 Analysis headers retain engine/dictionary profile and A/B/C mode; indexed tokens
 retain exact surface, anchor, classification, reading and dictionary form. The
-reader uses stored Mode C analysis from import policy v6. Reader dictionary lookups
-can generate A/B components for v6 books without changing saved boundaries.
+reader uses stored Mode C analysis. New imports use policy v7. Reader dictionary
+lookups can generate A/B components for v6 and v7 books while preserving saved
+boundaries and reading history.
 Import refinement and Vocabulary lookup use the current raw Sudachi profile.
 Bundled dictionaries live outside the user database and remain read-only.
 

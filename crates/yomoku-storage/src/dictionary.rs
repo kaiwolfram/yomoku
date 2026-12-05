@@ -4,8 +4,12 @@
 use std::{collections::BTreeMap, error::Error, fmt, path::Path};
 
 use rusqlite::{Connection, OpenFlags};
-use yomoku_core::dictionary::{
-    matching_readings, NameEntry, Reading, Spelling, Translation, WordEntry,
+use yomoku_core::{
+    analysis::is_decimal_digit,
+    dictionary::{
+        fullwidth_numeral_form, matching_readings, NameEntry, Reading, Spelling, Translation,
+        WordEntry,
+    },
 };
 
 /// Exact immutable index identity supplied by the verified platform publisher.
@@ -140,6 +144,10 @@ impl Dictionary {
         };
         let mut index = self.form_index()?;
         let mut parts: Vec<DictionaryPart> = Vec::new();
+        let cuts_digit_run = |offset| {
+            surface[..offset].ends_with(is_decimal_digit)
+                && surface[offset..].starts_with(is_decimal_digit)
+        };
         let mut retain = |part: DictionaryPart| {
             if let Some(existing) = parts.iter_mut().find(|old| old.surface == part.surface) {
                 if part.range.start < existing.range.start {
@@ -153,6 +161,9 @@ impl Dictionary {
             if component.surface == surface
                 || component.surface.trim().is_empty()
                 || component.range.slice(surface) != Ok(component.surface.as_str())
+                || [component.range.start, component.range.end]
+                    .into_iter()
+                    .any(|offset| offset.byte_index(surface).is_ok_and(cuts_digit_run))
             {
                 continue;
             }
@@ -170,6 +181,9 @@ impl Dictionary {
             }
         }
         for (start, _) in surface.char_indices() {
+            if cuts_digit_run(start) {
+                continue;
+            }
             for (offset, scalar) in surface[start..].char_indices() {
                 let end = start + offset + scalar.len_utf8();
                 let part = &surface[start..end];
@@ -179,7 +193,11 @@ impl Dictionary {
                 if !first.starts_with(part) {
                     break;
                 }
-                if first == part && part != surface && !part.trim().is_empty() {
+                if first == part
+                    && part != surface
+                    && !part.trim().is_empty()
+                    && !cuts_digit_run(end)
+                {
                     retain(DictionaryPart {
                         surface: part.to_owned(),
                         dictionary_form: None,
@@ -225,9 +243,8 @@ impl Dictionary {
         Ok(Self { connection })
     }
 
-    /// Union every exact surface/base candidate, separately for words/names,
-    /// deduplicated by source/ID and ordered by ID. Keep both form provenances
-    /// when they match one entry. No analyzer-reading filter or fuzzy fallback.
+    /// Keep candidates and form provenance from each exact query spelling,
+    /// including a full-width variant for spellings with leading ASCII digits.
     pub fn lookup(
         &self,
         surface: &str,
@@ -252,6 +269,10 @@ impl Dictionary {
         let mut forms = vec![surface];
         if let Some(base) = dictionary_form.filter(|s| *s != surface) {
             forms.push(base);
+        }
+        let fullwidth = fullwidth_numeral_form(surface);
+        if let Some(form) = fullwidth.as_deref().filter(|form| !forms.contains(form)) {
+            forms.push(form);
         }
         for component in components {
             if !component.trim().is_empty() && !forms.contains(&component.as_str()) {

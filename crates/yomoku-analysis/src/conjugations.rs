@@ -1,7 +1,7 @@
 //! Production Mode C post-processing; A/B output stays raw for dictionary lookup.
 
 use yomoku_core::{
-    analysis::{AnalyzedToken, ImportTokenContext},
+    analysis::{is_decimal_digit, AnalyzedToken, ImportTokenContext},
     vocabulary::Surface,
 };
 
@@ -84,17 +84,26 @@ impl Morpheme {
             )
     }
 
-    fn adjacent(&self, next: &Self) -> bool {
+    pub(super) fn adjacent(&self, next: &Self) -> bool {
         self.token.anchor.range.end == next.token.anchor.range.start
     }
 
-    fn counter_after(&self, previous: &Self) -> bool {
-        previous.pos(0) == "名詞"
-            && previous.pos(1) == "数詞"
-            && self.pos(0) == "接尾辞"
-            && self.pos(1) == "名詞的"
-            && self.pos(2) == "助数詞"
-            && previous.adjacent(self)
+    fn numeral(&self) -> bool {
+        self.pos(0) == "名詞" && self.pos(1) == "数詞"
+    }
+
+    pub(super) fn decimal_numeral(&self) -> bool {
+        self.numeral() && self.token.surface.chars().all(is_decimal_digit)
+    }
+
+    pub(super) fn counter_after(&self, previous: &Self, for_import: bool) -> bool {
+        let suffix = self.pos(0) == "接尾辞" && self.pos(1) == "名詞的" && self.pos(2) == "助数詞";
+        let counter_noun = for_import
+            && previous.decimal_numeral()
+            && self.pos(0) == "名詞"
+            && self.pos(1) == "普通名詞"
+            && self.pos(2) == "助数詞可能";
+        (suffix || counter_noun) && previous.numeral() && previous.adjacent(self)
     }
 
     fn small_tsu_suffix(&self) -> bool {
@@ -108,6 +117,32 @@ impl Morpheme {
 
 fn contiguous(parts: &[Morpheme]) -> bool {
     parts.windows(2).all(|pair| pair[0].adjacent(&pair[1]))
+}
+
+fn dictionary_expression_len(parts: &[Morpheme]) -> usize {
+    let particle = |part: &Morpheme, surface, kind| {
+        part.token.surface == surface && part.pos(0) == "助詞" && part.pos(1) == kind
+    };
+    match parts {
+        [head, to, ..]
+            if head.token.surface == "所狭し"
+                && head.pos(0) == "形容詞"
+                && particle(to, "と", "格助詞")
+                && contiguous(&parts[..2]) =>
+        {
+            2
+        }
+        [head, made, mo, ..]
+            if head.token.surface == "いつ"
+                && head.pos(0) == "代名詞"
+                && particle(made, "まで", "副助詞")
+                && particle(mo, "も", "係助詞")
+                && contiguous(&parts[..3]) =>
+        {
+            3
+        }
+        _ => 0,
+    }
 }
 
 fn grammatical_you_after(predicate: &Morpheme, next: &Morpheme) -> bool {
@@ -251,12 +286,21 @@ pub(super) fn join(
         let mut grammatical = index;
         let mut suffix = None;
         let mut preserve_join = false;
+        if for_import && head.decimal_numeral() {
+            while morphemes
+                .get(end)
+                .is_some_and(|next| next.decimal_numeral() && morphemes[end - 1].adjacent(next))
+            {
+                end += 1;
+            }
+        }
         let counted = morphemes
             .get(end)
-            .is_some_and(|next| next.counter_after(head));
+            .is_some_and(|next| next.counter_after(&morphemes[end - 1], for_import));
         if counted {
-            preserve_join =
-                for_import && head.token.is_japanese && morphemes[end].small_tsu_suffix();
+            preserve_join = for_import
+                && (head.decimal_numeral()
+                    || (head.token.is_japanese && morphemes[end].small_tsu_suffix()));
             end += 1;
         }
         let mut pending_ending = false;
@@ -358,6 +402,11 @@ pub(super) fn join(
                 && previous.is_some_and(|previous| grammatical_you_after(previous, head)),
             compound_continuation: for_import
                 && previous.is_some_and(|previous| copular_ni_after_you(previous, head)),
+            dictionary_expression_len: if for_import {
+                dictionary_expression_len(&morphemes[index..])
+            } else {
+                0
+            },
             inflected: lemma.conjugates()
                 && (grammatical > lemma_head
                     || !matches!(lemma.pos(5), "終止形-一般" | "連体形-一般")),

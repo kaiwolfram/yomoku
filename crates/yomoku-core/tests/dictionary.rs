@@ -122,6 +122,49 @@ fn impossible_sense_pair_is_not_displayable_and_ambiguous_form_is_not_duplicated
 }
 
 #[test]
+fn verb_ranking_keeps_exact_surface_first_and_uses_only_applicable_base_senses() {
+    use yomoku_core::dictionary::{DictionaryCandidates, WordCandidate, WordFormMatch};
+
+    let surface = "試験語𠮷";
+    let base = "試験語";
+    let candidate = |entry_id, entry: WordEntry, forms: &[&str]| WordCandidate {
+        entry_id,
+        forms: forms
+            .iter()
+            .map(|&form| WordFormMatch {
+                form: form.into(),
+                matches: entry.matches(form),
+            })
+            .collect(),
+        entry,
+    };
+    let mut restricted = entry();
+    restricted.senses[2].pos = vec!["Ichidan verb".into()];
+    let mut verb = entry();
+    verb.senses[0].pos = vec!["Ichidan verb".into()];
+    let mut candidates = DictionaryCandidates {
+        surface: surface.into(),
+        dictionary_form: Some(base.into()),
+        words: vec![
+            candidate(4, entry(), &[surface, base]),
+            candidate(1, restricted, &[base]),
+            candidate(2, verb, &[base]),
+            candidate(3, entry(), &[base]),
+        ],
+        names: vec![],
+    };
+    candidates.prefer_verb_base(base);
+    assert_eq!(
+        candidates
+            .words
+            .iter()
+            .map(|word| word.entry_id)
+            .collect::<Vec<_>>(),
+        [4, 2, 1, 3]
+    );
+}
+
+#[test]
 fn components_preserve_surfaces_base_forms_and_exact_offsets_for_discovery() {
     use yomoku_core::{
         analysis::AnalyzedToken,

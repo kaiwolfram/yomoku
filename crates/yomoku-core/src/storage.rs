@@ -54,7 +54,11 @@ pub enum StorageOperation {
     LoadVocabularyWord(crate::document::VocabularyId),
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
-    LookupDictionary(crate::dictionary::DictionaryQuery),
+    LookupDictionary(
+        crate::dictionary::DictionaryQuery,
+        #[cfg_attr(feature = "facet_typegen", facet(opaque))]
+        Option<crate::dictionary::DictionaryPartContext>,
+    ),
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
     SetVocabularyWordStatus(crate::vocabulary::VocabularyWordStatusCommand),

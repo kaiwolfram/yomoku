@@ -68,10 +68,18 @@ fn dictionary_choices_keep_word_identity_validate_revisions_and_retry_the_same_p
         part: Some(0),
     });
     let query = operation(&effects);
-    let StorageOperation::LookupDictionary(query) = query else {
+    let StorageOperation::LookupDictionary(query, context) = query else {
         panic!("dictionary read only")
     };
     assert_eq!(query.surface, "𠮷");
+    let part = &before.lookup.parts[0];
+    assert_eq!(
+        context,
+        Some(yomoku_core::dictionary::DictionaryPartContext {
+            surface: before.lookup.whole.surface.clone(),
+            range: part.range,
+        })
+    );
     let current = f
         .core
         .view()
@@ -106,7 +114,7 @@ fn dictionary_choices_keep_word_identity_validate_revisions_and_retry_the_same_p
         .process_event(Event::RetryDictionaryPart(current_owner));
     assert_eq!(
         operation(&retry),
-        StorageOperation::LookupDictionary(query.clone())
+        StorageOperation::LookupDictionary(query.clone(), context)
     );
     let candidates = DictionaryCandidates {
         surface: query.surface,
@@ -147,7 +155,7 @@ fn dictionary_choices_keep_word_identity_validate_revisions_and_retry_the_same_p
     });
     assert_eq!(
         operation(&whole),
-        StorageOperation::LookupDictionary(before.lookup.whole)
+        StorageOperation::LookupDictionary(before.lookup.whole, None)
     );
     f.core.process_event(Event::DismissReaderWord);
     resolve(

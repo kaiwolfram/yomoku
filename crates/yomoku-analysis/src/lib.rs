@@ -7,14 +7,17 @@ use std::{fs, path::Path, sync::LazyLock};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use sudachi::{
-    analysis::stateful_tokenizer::StatefulTokenizer,
+    analysis::{morpheme::Morpheme as SudachiMorpheme, stateful_tokenizer::StatefulTokenizer},
     config::Config,
     dic::{dictionary::JapaneseDictionary, storage::Storage, storage::SudachiDicData},
     prelude::{Mode, MorphemeList, SudachiError},
     sentence_detector::{NonBreakChecker, SentenceDetector},
 };
 use yomoku_core::{
-    analysis::{AnalysisProfile, AnalyzedToken, ChapterAnalysis, ImportAnalysis, SplitMode},
+    analysis::{
+        is_decimal_digit, AnalysisProfile, AnalyzedToken, ChapterAnalysis, ImportAnalysis,
+        SplitMode,
+    },
     document::{ChapterText, TextAnchor, TextOffset, TextRange},
     vocabulary::Surface,
 };
@@ -123,15 +126,24 @@ impl Analyzer {
         self.analyze_chapter(chapter, SplitMode::C, true)
     }
 
-    /// Use raw A/B boundaries with the current Sudachi or v6 import profile.
+    /// Use raw A/B boundaries with the current Sudachi or a supported import profile.
     pub fn analyze_components(
         &self,
         chapter: &ChapterText,
         mode: SplitMode,
         profile: &AnalysisProfile,
     ) -> Result<ChapterAnalysis, AnalysisError> {
-        use yomoku_core::analysis::{IMPORT_POLICY_SUFFIX, WORD_DICTIONARY_PREFIX};
-        let engine = profile.engine_revision.strip_suffix(IMPORT_POLICY_SUFFIX);
+        use yomoku_core::analysis::{
+            IMPORT_POLICY_SUFFIX, IMPORT_POLICY_V6_SUFFIX, WORD_DICTIONARY_PREFIX,
+        };
+        let engine = profile
+            .engine_revision
+            .strip_suffix(IMPORT_POLICY_SUFFIX)
+            .or_else(|| {
+                profile
+                    .engine_revision
+                    .strip_suffix(IMPORT_POLICY_V6_SUFFIX)
+            });
         let dictionary = profile
             .dictionary_revision
             .split_once(WORD_DICTIONARY_PREFIX);
@@ -163,6 +175,55 @@ impl Analyzer {
         Ok(self.analyze_chapter(chapter, mode, false)?.analysis)
     }
 
+    /// Confirm the verb at the start of the query span using the original word
+    /// as context. A clipped component such as おか may parse differently alone.
+    pub fn is_inflected_verb(
+        &self,
+        text: &str,
+        range: Option<TextRange>,
+        base: &str,
+    ) -> Result<bool, AnalysisError> {
+        let (start, end) = match range {
+            Some(range) => (
+                range
+                    .start
+                    .byte_index(text)
+                    .map_err(|_| AnalysisError::InvalidOutput)?,
+                range
+                    .end
+                    .byte_index(text)
+                    .map_err(|_| AnalysisError::InvalidOutput)?,
+            ),
+            None => (0, text.len()),
+        };
+        let modes = if range.is_some() {
+            &[Mode::C, Mode::A, Mode::B][..]
+        } else {
+            &[Mode::C][..]
+        };
+        for &mode in modes {
+            let mut tokenizer = StatefulTokenizer::new(&self.dictionary, mode);
+            tokenizer.reset().push_str(text);
+            tokenizer.do_tokenize()?;
+            let mut morphemes = MorphemeList::empty(&self.dictionary);
+            morphemes.collect_results(&mut tokenizer)?;
+            if morphemes.iter().any(|morpheme| {
+                let pos = morpheme.part_of_speech();
+                morpheme.begin() == start
+                    && morpheme.end() > start
+                    && morpheme.end() <= end
+                    && !morpheme.is_oov()
+                    && pos[0] == "動詞"
+                    && pos[4] != "*"
+                    && !matches!(pos[5].as_str(), "*" | "終止形-一般" | "連体形-一般")
+                    && morpheme.dictionary_form() == base
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn analyze_chapter(
         &self,
         chapter: &ChapterText,
@@ -178,6 +239,7 @@ impl Analyzer {
             },
         );
         let mut morphemes = MorphemeList::empty(&self.dictionary);
+        let mut split = MorphemeList::empty(&self.dictionary);
         let detector = SentenceDetector::with_limit(4096);
         let checker = NonBreakChecker::new(self.dictionary.lexicon());
         let mut tokens = Vec::new();
@@ -194,58 +256,30 @@ impl Analyzer {
             tokenizer.reset().push_str(&remaining[..length]);
             tokenizer.do_tokenize()?;
             morphemes.collect_results(&mut tokenizer)?;
-            let mut sentence = Vec::new();
+            let mut sentence: Vec<conjugations::Morpheme> = Vec::new();
             for morpheme in morphemes.iter() {
-                let start = base + morpheme.begin();
-                let end = base + morpheme.end();
-                let surface = chapter
-                    .text
-                    .get(start..end)
-                    .ok_or(AnalysisError::InvalidOutput)?;
-                // Normalization expansions may emit empty original spans.
-                // Whitespace remains in canonical text; core permits these gaps.
-                if surface.is_empty() || surface.chars().all(char::is_whitespace) {
+                let Some(token) = analyzed_token(chapter, base, morpheme, for_import)? else {
+                    continue;
+                };
+                if mode != SplitMode::C {
+                    tokens.push(token);
                     continue;
                 }
-                if surface != &*morpheme.surface() {
-                    return Err(AnalysisError::InvalidOutput);
+                let current = with_grammar(token, morpheme);
+                if for_import
+                    && sentence.last().is_some_and(|previous| {
+                        previous.decimal_numeral() && previous.adjacent(&current)
+                    })
+                    && current.token.surface.starts_with(is_decimal_digit)
+                    && !current.decimal_numeral()
+                {
+                    if let Some(parts) = split_decimal_counter(chapter, base, morpheme, &mut split)?
+                    {
+                        sentence.extend(parts);
+                        continue;
+                    }
                 }
-                let is_japanese =
-                    is_japanese_word(surface, morpheme.part_of_speech(), morpheme.is_oov());
-                let resolved = is_japanese && !morpheme.is_oov();
-                let token = AnalyzedToken {
-                    anchor: TextAnchor {
-                        source_id: chapter.source_id,
-                        chapter_id: chapter.chapter_id,
-                        range: TextRange {
-                            start: TextOffset::at(&chapter.text, start)
-                                .map_err(|_| AnalysisError::InvalidOutput)?,
-                            end: TextOffset::at(&chapter.text, end)
-                                .map_err(|_| AnalysisError::InvalidOutput)?,
-                        },
-                    },
-                    surface: surface.to_owned(),
-                    is_japanese,
-                    reading: (resolved
-                        || (for_import
-                            && conjugations::standalone_small_tsu(surface)
-                            && !morpheme.is_oov()))
-                    .then(|| morpheme.reading_form())
-                    .filter(|reading| !reading.trim().is_empty())
-                    .map(str::to_owned),
-                    dictionary_form: resolved
-                        .then(|| Surface::new(morpheme.dictionary_form()).ok())
-                        .flatten(),
-                };
-                if mode == SplitMode::C {
-                    sentence.push(conjugations::Morpheme {
-                        token,
-                        pos: morpheme.part_of_speech().to_vec(),
-                        normalized_form: morpheme.normalized_form().to_owned(),
-                    });
-                } else {
-                    tokens.push(token);
-                }
+                sentence.push(current);
             }
             if mode == SplitMode::C {
                 for (token, grammar) in conjugations::join(&sentence, for_import) {
@@ -273,6 +307,94 @@ impl Analyzer {
             context,
         })
     }
+}
+
+/// Mode C can embed the last digit in a counter expression. Recover just that
+/// split so the normal counter join receives the entire adjacent numeral.
+fn split_decimal_counter<'a>(
+    chapter: &ChapterText,
+    base: usize,
+    morpheme: SudachiMorpheme<'_, &'a JapaneseDictionary>,
+    split: &mut MorphemeList<&'a JapaneseDictionary>,
+) -> Result<Option<[conjugations::Morpheme; 2]>, AnalysisError> {
+    split.clear();
+    if !morpheme.split_into(Mode::A, split)? || split.len() != 2 {
+        return Ok(None);
+    }
+    let digit = split.get(0);
+    let counter = split.get(1);
+    if digit.begin() != morpheme.begin() || counter.end() != morpheme.end() {
+        return Ok(None);
+    }
+    let (Some(digit_token), Some(counter_token)) = (
+        analyzed_token(chapter, base, digit, true)?,
+        analyzed_token(chapter, base, counter, true)?,
+    ) else {
+        return Ok(None);
+    };
+    let digit = with_grammar(digit_token, digit);
+    let counter = with_grammar(counter_token, counter);
+    Ok(
+        (digit.decimal_numeral() && counter.counter_after(&digit, true))
+            .then_some([digit, counter]),
+    )
+}
+
+fn with_grammar(
+    token: AnalyzedToken,
+    morpheme: SudachiMorpheme<'_, &JapaneseDictionary>,
+) -> conjugations::Morpheme {
+    conjugations::Morpheme {
+        token,
+        pos: morpheme.part_of_speech().to_vec(),
+        normalized_form: morpheme.normalized_form().to_owned(),
+    }
+}
+
+fn analyzed_token(
+    chapter: &ChapterText,
+    base: usize,
+    morpheme: SudachiMorpheme<'_, &JapaneseDictionary>,
+    for_import: bool,
+) -> Result<Option<AnalyzedToken>, AnalysisError> {
+    let start = base + morpheme.begin();
+    let end = base + morpheme.end();
+    let surface = chapter
+        .text
+        .get(start..end)
+        .ok_or(AnalysisError::InvalidOutput)?;
+    // Normalization expansions may emit empty original spans.
+    // Whitespace remains in canonical text; core permits these gaps.
+    if surface.is_empty() || surface.chars().all(char::is_whitespace) {
+        return Ok(None);
+    }
+    if surface != &*morpheme.surface() {
+        return Err(AnalysisError::InvalidOutput);
+    }
+    let is_japanese = is_japanese_word(surface, morpheme.part_of_speech(), morpheme.is_oov());
+    let resolved = is_japanese && !morpheme.is_oov();
+    Ok(Some(AnalyzedToken {
+        anchor: TextAnchor {
+            source_id: chapter.source_id,
+            chapter_id: chapter.chapter_id,
+            range: TextRange {
+                start: TextOffset::at(&chapter.text, start)
+                    .map_err(|_| AnalysisError::InvalidOutput)?,
+                end: TextOffset::at(&chapter.text, end)
+                    .map_err(|_| AnalysisError::InvalidOutput)?,
+            },
+        },
+        surface: surface.to_owned(),
+        is_japanese,
+        reading: (resolved
+            || (for_import && conjugations::standalone_small_tsu(surface) && !morpheme.is_oov()))
+        .then(|| morpheme.reading_form())
+        .filter(|reading| !reading.trim().is_empty())
+        .map(str::to_owned),
+        dictionary_form: resolved
+            .then(|| Surface::new(morpheme.dictionary_form()).ok())
+            .flatten(),
+    }))
 }
 
 fn is_japanese_word(surface: &str, pos: &[String], is_oov: bool) -> bool {

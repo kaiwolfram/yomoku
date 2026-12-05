@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::{analysis::is_decimal_digit, document::TextRange};
+
 /// A proper contiguous part of the original surface. Offsets are relative UTF-8
 /// byte positions, just like the reader's other text ranges. Base forms come
 /// only from analyzer metadata, never from a guessed substring conjugation.
@@ -23,6 +25,12 @@ pub struct DictionaryQuery {
     pub dictionary_form: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DictionaryPartContext {
+    pub surface: String,
+    pub range: TextRange,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 pub struct DictionaryLookup {
@@ -35,17 +43,24 @@ pub struct DictionaryLookup {
 }
 
 impl DictionaryLookup {
-    pub fn query(&self, choice: Option<u64>) -> Option<DictionaryQuery> {
+    pub fn query(
+        &self,
+        choice: Option<u64>,
+    ) -> Option<(DictionaryQuery, Option<DictionaryPartContext>)> {
         match choice {
-            None => Some(self.whole.clone()),
-            Some(index) => {
-                self.parts
-                    .get(usize::try_from(index).ok()?)
-                    .map(|part| DictionaryQuery {
+            None => Some((self.whole.clone(), None)),
+            Some(index) => self.parts.get(usize::try_from(index).ok()?).map(|part| {
+                (
+                    DictionaryQuery {
                         surface: part.surface.clone(),
                         dictionary_form: part.dictionary_form.clone(),
-                    })
-            }
+                    },
+                    Some(DictionaryPartContext {
+                        surface: self.whole.surface.clone(),
+                        range: part.range,
+                    }),
+                )
+            }),
         }
     }
 
@@ -332,4 +347,62 @@ pub struct DictionaryCandidates {
     pub dictionary_form: Option<String>,
     pub words: Vec<WordCandidate>,
     pub names: Vec<NameCandidate>,
+}
+
+impl DictionaryCandidates {
+    /// Keep exact-surface matches first. Within base matches, prefer entries
+    /// with a verb sense licensed by that spelling or reading.
+    pub fn prefer_verb_base(&mut self, base: &str) {
+        self.words.sort_by_key(|word| {
+            if word.forms.iter().any(|form| form.form == self.surface) {
+                0
+            } else if word
+                .forms
+                .iter()
+                .filter(|form| form.form == base)
+                .flat_map(|form| &form.matches)
+                .flat_map(|matched| &matched.sense_indices)
+                .any(|&index| word.entry.senses[index].pos.iter().any(|pos| verb_pos(pos)))
+            {
+                1
+            } else {
+                2
+            }
+        });
+    }
+}
+
+fn verb_pos(pos: &str) -> bool {
+    // The pinned JMdict payload uses expanded English POS labels.
+    let class = pos.split_once(' ').map_or(pos, |(first, _)| first);
+    matches!(
+        class,
+        "Godan" | "Ichidan" | "Nidan" | "Yodan" | "Kuru" | "suru" | "su"
+    ) || matches!(
+        pos,
+        "auxiliary verb" | "intransitive verb" | "transitive verb" | "verb unspecified"
+    ) || pos.starts_with("irregular nu verb")
+        || pos.starts_with("irregular ru verb")
+}
+
+/// JMdict indexes some spellings with full-width digits. Only fold a leading
+/// decimal run in a complete query and retain the original written surface.
+pub fn fullwidth_numeral_form(surface: &str) -> Option<String> {
+    let end = surface.find(|ch| !is_decimal_digit(ch))?;
+    let digits = &surface[..end];
+    if !digits.bytes().any(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let mut form: String = digits
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_digit() {
+                char::from_u32(u32::from(ch) + 0xfee0).expect("full-width decimal digit")
+            } else {
+                ch
+            }
+        })
+        .collect();
+    form.push_str(&surface[end..]);
+    Some(form)
 }

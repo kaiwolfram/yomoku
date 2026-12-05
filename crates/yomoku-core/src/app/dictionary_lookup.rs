@@ -66,7 +66,7 @@ impl Yomoku {
         {
             return Some(Command::done());
         }
-        let Some(query) = lookup.query(part) else {
+        let Some((query, context)) = lookup.query(part) else {
             return Some(Command::done());
         };
         let revision = match selection {
@@ -105,7 +105,7 @@ impl Yomoku {
         model.pending_storage = PendingStorage::DictionaryLookup(selection, query.clone());
         Some(
             render::render().and(
-                Command::request_from_shell(StorageOperation::LookupDictionary(query))
+                Command::request_from_shell(StorageOperation::LookupDictionary(query, context))
                     .then_send(move |result| Event::DictionaryLookupFinished(selection, result)),
             ),
         )

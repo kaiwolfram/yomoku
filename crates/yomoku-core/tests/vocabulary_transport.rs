@@ -446,7 +446,7 @@ fn word_details(core: &Core<Yomoku>) -> StorageResult {
 fn part_lookup_preserves_vocabulary_status_counts_and_results_through_status_changes() {
     use yomoku_core::{
         anki::AnkiSelection,
-        dictionary::{DictionaryPart, DictionaryQuery},
+        dictionary::{DictionaryPart, DictionaryPartContext, DictionaryQuery},
         document::TextRange,
         vocabulary::VocabularyWordStatusCommand,
     };
@@ -457,13 +457,14 @@ fn part_lookup_preserves_vocabulary_status_counts_and_results_through_status_cha
         let StorageResult::VocabularyWordLoaded(mut details) = word_details(&core) else {
             unreachable!()
         };
+        let range = TextRange {
+            start: 0.try_into().unwrap(),
+            end: 3.try_into().unwrap(),
+        };
         details.parts = vec![DictionaryPart {
             surface: "猫".into(),
             dictionary_form: None,
-            range: TextRange {
-                start: 0.try_into().unwrap(),
-                end: 3.try_into().unwrap(),
-            },
+            range,
             primary: true,
         }];
         resolve(
@@ -482,7 +483,13 @@ fn part_lookup_preserves_vocabulary_status_counts_and_results_through_status_cha
         };
         assert_eq!(
             operation(&effects),
-            Some(&StorageOperation::LookupDictionary(query))
+            Some(&StorageOperation::LookupDictionary(
+                query,
+                Some(DictionaryPartContext {
+                    surface: row.surface.clone(),
+                    range,
+                }),
+            ))
         );
         let found = yomoku_core::dictionary::DictionaryCandidates {
             surface: "猫".into(),

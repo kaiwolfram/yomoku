@@ -1211,9 +1211,11 @@ fn joining_stops_at_particles_independent_words_gaps_and_sentence_boundaries() {
 
 #[test]
 #[ignore = "requires pinned Sudachi Full; run tools/test-sudachi.sh"]
-fn raw_and_v6_profiles_support_ab_components_only() {
+fn raw_and_supported_import_profiles_use_the_same_ab_components() {
     use yomoku_analysis::AnalysisError;
-    use yomoku_core::analysis::{AnalysisProfile, IMPORT_POLICY_SUFFIX, WORD_DICTIONARY_PREFIX};
+    use yomoku_core::analysis::{
+        AnalysisProfile, IMPORT_POLICY_SUFFIX, IMPORT_POLICY_V6_SUFFIX, WORD_DICTIONARY_PREFIX,
+    };
     use yomoku_storage::dictionary::IMPORT_DICTIONARY_SHA256;
 
     let input = chapter("食べました。ひとつ。国家公務員。");
@@ -1227,7 +1229,11 @@ fn raw_and_v6_profiles_support_ab_components_only() {
             "{DICTIONARY_REVISION}{WORD_DICTIONARY_PREFIX}{IMPORT_DICTIONARY_SHA256}"
         ),
     };
-    for profile in [&raw, &refined] {
+    let v6 = AnalysisProfile {
+        engine_revision: format!("{ENGINE_REVISION}{IMPORT_POLICY_V6_SUFFIX}"),
+        ..refined.clone()
+    };
+    for profile in [&raw, &v6, &refined] {
         for mode in [SplitMode::A, SplitMode::B] {
             let components = analyzer()
                 .analyze_components(&input, mode, profile)

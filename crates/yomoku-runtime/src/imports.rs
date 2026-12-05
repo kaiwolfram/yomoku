@@ -7,7 +7,8 @@ use std::{
 
 use yomoku_core::{
     analysis::{AnalysisProfile, ChapterAnalysis, ImportAnalysis, SplitMode},
-    document::{ChapterText, PasteText, ReaderDocument},
+    dictionary::{DictionaryCandidates, DictionaryPartContext},
+    document::{ChapterText, PasteText, ReaderDocument, TextRange},
     imports::{EpubImport, SrtImport, TextEncoding, TxtImport},
     storage::{DocumentError, StorageResult},
 };
@@ -47,6 +48,10 @@ pub trait PasteAnalyzer {
         _profile: &AnalysisProfile,
     ) -> Result<ChapterAnalysis, DocumentError> {
         Err(DocumentError::Unavailable)
+    }
+
+    fn is_inflected_verb(&mut self, _text: &str, _range: Option<TextRange>, _base: &str) -> bool {
+        false
     }
 }
 
@@ -154,6 +159,34 @@ impl Imports {
     pub(crate) fn release_if_hidden(&mut self) {
         if !self.foreground {
             self.analyzer = None;
+        }
+    }
+
+    pub(crate) fn rank_dictionary_candidates(
+        &mut self,
+        candidates: &mut DictionaryCandidates,
+        context: Option<&DictionaryPartContext>,
+    ) {
+        let Some(base) = candidates
+            .dictionary_form
+            .clone()
+            .filter(|base| base != &candidates.surface && candidates.words.len() > 1)
+        else {
+            return;
+        };
+        if self.analyzer.is_none() {
+            self.analyzer = (self.loader)().ok();
+        }
+        let (text, range) = match context {
+            Some(part) => (part.surface.as_str(), Some(part.range)),
+            None => (candidates.surface.as_str(), None),
+        };
+        if self
+            .analyzer
+            .as_mut()
+            .is_some_and(|analyzer| analyzer.is_inflected_verb(text, range, &base))
+        {
+            candidates.prefer_verb_base(&base);
         }
     }
 

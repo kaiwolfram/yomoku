@@ -1,7 +1,12 @@
 use super::*;
 use yomoku_core::{
-    analysis::{ImportAnalysis, IMPORT_POLICY_SUFFIX, WORD_DICTIONARY_PREFIX},
-    effective_session::EffectiveReaderSelection,
+    analysis::{
+        ImportAnalysis, IMPORT_POLICY_SUFFIX, IMPORT_POLICY_V6_SUFFIX, WORD_DICTIONARY_PREFIX,
+    },
+    anki::AnkiSelection,
+    dictionary::DictionaryCandidates,
+    effective_session::{EffectiveReaderPage, EffectiveReaderSelection, EffectiveWordDetails},
+    reader::ReaderTokenKey,
 };
 use yomoku_storage::dictionary::IMPORT_DICTIONARY_SHA256;
 
@@ -29,6 +34,9 @@ impl PasteAnalyzer for RealAnalyzer {
         self.0
             .analyze_components(chapter, mode, profile)
             .map_err(|_| DocumentError::Unavailable)
+    }
+    fn is_inflected_verb(&mut self, text: &str, range: Option<TextRange>, base: &str) -> bool {
+        self.0.is_inflected_verb(text, range, base).unwrap()
     }
 }
 
@@ -336,6 +344,283 @@ fn settled(router: &EffectRouter, event: Event) -> ViewModel {
             assert_eq!(view.document_error, None);
             return view;
         }
+    }
+}
+
+fn reader_page(
+    router: &EffectRouter,
+    id: yomoku_core::document::DocumentId,
+) -> EffectiveReaderPage {
+    let opened = dispatch(router, Event::OpenReader(id));
+    dispatch(
+        router,
+        Event::LoadReaderTokens(ReaderTokenKey {
+            document_id: id,
+            page: opened.reader.unwrap().anchor,
+            analysis: opened.reader_analysis.unwrap(),
+        }),
+    )
+    .effective_reader_tokens
+    .unwrap()
+}
+
+fn tap_word(
+    router: &EffectRouter,
+    page: &EffectiveReaderPage,
+    surface: &str,
+) -> EffectiveWordDetails {
+    let token = page
+        .tokens
+        .iter()
+        .find(|token| token.surface == surface)
+        .unwrap_or_else(|| {
+            panic!(
+                "no tappable {surface}: {:?}",
+                page.tokens
+                    .iter()
+                    .map(|token| token.surface.as_str())
+                    .collect::<Vec<_>>()
+            )
+        });
+    settled(
+        router,
+        Event::LoadEffectiveReaderWord(EffectiveReaderSelection {
+            page: page.identity,
+            segment_index: token.segment_index,
+        }),
+    )
+    .effective_reader_word
+    .unwrap()
+    .details
+    .unwrap()
+}
+
+fn choose_part(
+    router: &EffectRouter,
+    word: &EffectiveWordDetails,
+    surface: Option<&str>,
+) -> EffectiveWordDetails {
+    let part = surface.map(|surface| {
+        word.lookup
+            .parts
+            .iter()
+            .position(|part| part.surface == surface)
+            .unwrap() as u64
+    });
+    let changed = settled(
+        router,
+        Event::ChooseDictionaryPart {
+            selection: AnkiSelection::Effective {
+                selection: word.selection,
+                lookup_revision: word.lookup.revision,
+            },
+            part,
+        },
+    )
+    .effective_reader_word
+    .unwrap()
+    .details
+    .unwrap();
+    assert_eq!(changed.lookup.active, part);
+    assert_eq!(changed.lookup.error, None);
+    assert_eq!(
+        changed.candidates.surface,
+        surface.unwrap_or(&word.token.surface)
+    );
+    changed
+}
+
+fn has_gloss(candidates: &DictionaryCandidates, gloss: &str) -> bool {
+    candidates.words.iter().any(|word| {
+        word.forms
+            .iter()
+            .flat_map(|form| &form.matches)
+            .flat_map(|matched| &matched.sense_indices)
+            .any(|&sense| {
+                word.entry.senses[sense]
+                    .glosses
+                    .iter()
+                    .any(|g| g.text == gloss)
+            })
+    })
+}
+
+fn assert_oku_order(candidates: &DictionaryCandidates) {
+    assert_eq!(candidates.dictionary_form.as_deref(), Some("おく"));
+    let word_ids: Vec<_> = candidates.words.iter().map(|word| word.entry_id).collect();
+    let position = |id| word_ids.iter().position(|&entry| entry == id).unwrap();
+    assert!(position(1421850) < position(1179320), "{word_ids:?}"); // 置く before 奥
+    assert!(position(1421850) < position(1182620), "{word_ids:?}"); // 置く before 億
+    assert!(has_gloss(
+        candidates,
+        "to place (one's trust, one's faith, etc.)"
+    ));
+    assert!(!candidates.names.is_empty());
+}
+
+#[test]
+#[ignore = "requires pinned Sudachi Full and word dictionaries; run tools/test-sudachi.sh"]
+fn particle_expressions_and_decimal_counters_keep_complete_spans_and_matching_parts() {
+    let database = Database::new();
+    let (router, _lifecycle) = real_router(database.path());
+    let text = concat!(
+        "所狭しと商品が並ぶ。いつまでも待つ。21度。２１度。２1度。1度。18歳。敷きっぱなし。",
+        "所狭し と。いつまで も。2 1度。2、1度。21 度。21、度。21度目。"
+    );
+    let id = dispatch_with_timeout(
+        &router,
+        Event::CreatePaste(text.into()),
+        Duration::from_secs(90),
+    )
+    .import_summary
+    .unwrap()
+    .document_id;
+    let page = reader_page(&router, id);
+    let mut storage = Storage::open(database.path()).unwrap();
+    let snapshot = storage.load_document_reader_snapshot(id).unwrap().unwrap();
+    let chapter = &snapshot.document.chapters[0];
+    let ReaderAnalysis::Available(analysis_id) = snapshot.analyses[0].analysis else {
+        panic!("analysis required");
+    };
+    let analysis = storage.chapter_analysis(analysis_id).unwrap().unwrap();
+    for (span, expected) in [
+        ("所狭し と", &["所狭し", "と"][..]),
+        ("いつまで も", &["いつ", "まで", "も"]),
+        ("2 1度", &["2", "1度"]),
+        ("2、1度", &["2", "、", "1度"]),
+        ("21 度", &["21", "度"]),
+        ("21、度", &["21", "、", "度"]),
+    ] {
+        let start = TextOffset::at(&chapter.text, chapter.text.find(span).unwrap()).unwrap();
+        let end = TextOffset::at(
+            &chapter.text,
+            start.byte_index(&chapter.text).unwrap() + span.len(),
+        )
+        .unwrap();
+        let actual: Vec<_> = analysis
+            .tokens
+            .iter()
+            .filter(|t| t.anchor.range.start < end && t.anchor.range.end > start)
+            .map(|t| t.anchor.slice(chapter).unwrap())
+            .collect();
+        assert_eq!(actual, expected, "{span}");
+    }
+
+    for (surface, gloss) in [
+        ("所狭しと", "crammed"),
+        ("いつまでも", "indefinitely"),
+        ("1度", "one degree"),
+    ] {
+        let word = tap_word(&router, &page, surface);
+        assert_eq!(word.token.anchor.slice(chapter).unwrap(), surface);
+        assert!(has_gloss(&word.candidates, gloss), "{surface}");
+        if surface == "1度" {
+            assert!(word
+                .candidates
+                .words
+                .iter()
+                .flat_map(|word| &word.forms)
+                .any(|form| form.form == "１度"));
+        }
+        router.update(Event::DismissReaderWord, |_| {});
+    }
+    for (surface, parts) in [
+        (
+            "21度",
+            &[("度", "degree (angle, temperature, scale, etc.)")][..],
+        ),
+        (
+            "２１度",
+            &[("度", "degree (angle, temperature, scale, etc.)")],
+        ),
+        (
+            "２1度",
+            &[("度", "degree (angle, temperature, scale, etc.)")],
+        ),
+        ("18歳", &[("歳", "... years old")]),
+        (
+            "敷きっぱなし",
+            &[
+                ("敷き", "to spread out (e.g. a futon)"),
+                ("っぱなし", "leaving (on, open, unfinished, etc.)"),
+            ],
+        ),
+    ] {
+        let mut word = tap_word(&router, &page, surface);
+        assert_eq!(word.token.anchor.slice(chapter).unwrap(), surface);
+        if surface.ends_with('度') {
+            assert!(word.candidates.words.is_empty());
+            assert!(word.lookup.parts.iter().all(|part| part.surface == "度"));
+        }
+        for &(part, gloss) in parts {
+            word = choose_part(&router, &word, Some(part));
+            assert!(has_gloss(&word.candidates, gloss), "{part}");
+        }
+        router.update(Event::DismissReaderWord, |_| {});
+    }
+}
+
+#[test]
+#[ignore = "requires pinned Sudachi Full and word dictionaries; run tools/test-sudachi.sh"]
+fn inflected_verb_order_is_shared_by_the_whole_word_and_contextual_part_in_a_v6_book() {
+    use yomoku_storage::PasteImportOutcome;
+
+    let database = Database::new();
+    let mut storage = Storage::open(database.path()).unwrap();
+    let mut analyzer = real_loader()().unwrap();
+    let paste = PasteText::new("棚には所狭しと商品が並ぶ。信頼がおかれている。".into()).unwrap();
+    let PasteImportOutcome::Created(imported) = storage
+        .import_analyzed_paste(&paste, 42, |chapter| {
+            let mut analysis = analyzer.analyze(chapter)?;
+            analysis
+                .profile
+                .engine_revision
+                .push_str(IMPORT_POLICY_V6_SUFFIX);
+            analysis
+                .profile
+                .dictionary_revision
+                .push_str(WORD_DICTIONARY_PREFIX);
+            analysis
+                .profile
+                .dictionary_revision
+                .push_str(IMPORT_DICTIONARY_SHA256);
+            Ok::<_, DocumentError>(analysis)
+        })
+        .unwrap()
+    else {
+        panic!("expected v6 book");
+    };
+    drop(analyzer);
+    let original = storage
+        .chapter_analysis(imported.analysis_id)
+        .unwrap()
+        .unwrap();
+    let chapter_id = imported.document.chapter.chapter_id;
+    assert!(!storage
+        .has_component_analysis(chapter_id, &original.profile, SplitMode::A)
+        .unwrap());
+
+    let (router, _lifecycle) = real_router(database.path());
+    let page = reader_page(&router, imported.document.document_id);
+    assert!(page.tokens.iter().any(|token| token.surface == "所狭し"));
+    let word = tap_word(&router, &page, "おかれている");
+    assert_oku_order(&word.candidates);
+    let part = choose_part(&router, &word, Some("おか"));
+    assert_oku_order(&part.candidates);
+    let whole = choose_part(&router, &part, None);
+    assert_eq!(whole.candidates, word.candidates);
+
+    assert_eq!(
+        storage
+            .chapter_analysis(imported.analysis_id)
+            .unwrap()
+            .unwrap(),
+        original
+    );
+    for mode in [SplitMode::A, SplitMode::B] {
+        assert!(storage
+            .has_component_analysis(chapter_id, &original.profile, mode)
+            .unwrap());
     }
 }
 

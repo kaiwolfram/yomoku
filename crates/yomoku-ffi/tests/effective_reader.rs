@@ -243,7 +243,7 @@ fn serialized_missing_analysis_and_legacy_commands_fail_closed() {
 
 #[test]
 #[ignore = "requires pinned Sudachi Full; run tools/test-sudachi.sh"]
-fn native_v6_import_lazily_loads_components_without_changing_boundaries() {
+fn native_v7_import_lazily_loads_components_without_changing_boundaries() {
     use std::{fs::File, os::fd::IntoRawFd};
     use yomoku_core::{
         analysis::{IMPORT_POLICY_SUFFIX, WORD_DICTIONARY_PREFIX},

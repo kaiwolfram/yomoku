@@ -18,8 +18,13 @@ pub enum SplitMode {
 }
 
 /// Import policy metadata is independent of the raw analyzer's A/B semantics.
-pub const IMPORT_POLICY_SUFFIX: &str = ";yomoku-dictionary-refinement-v6";
+pub const IMPORT_POLICY_SUFFIX: &str = ";yomoku-dictionary-refinement-v7";
+pub const IMPORT_POLICY_V6_SUFFIX: &str = ";yomoku-dictionary-refinement-v6";
 pub const WORD_DICTIONARY_PREFIX: &str = ";jmdict-jmnedict-sha256:";
+
+pub fn is_decimal_digit(ch: char) -> bool {
+    ch.is_ascii_digit() || matches!(ch, '０'..='９')
+}
 
 /// Exact engine revision and dictionary artifact identity, not a moving "latest".
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -56,6 +61,8 @@ pub struct ImportTokenContext {
     pub compound_boundary_before: bool,
     /// This grammatical token can continue a dictionary compound.
     pub compound_continuation: bool,
+    /// Number of tokens in a tagged expression that requires a complete JMdict match.
+    pub dictionary_expression_len: usize,
     pub inflected: bool,
     pub pending_ending: bool,
     /// A compound can include this stem only if it also includes the following verb.

@@ -298,13 +298,15 @@ fn execute(
             | StorageOperation::ImportEpub(_)
     );
     let result = match operation {
-        StorageOperation::LookupDictionary(query) => {
+        StorageOperation::LookupDictionary(query, context) => {
             let result = word_dictionary(dictionary, word_loader)?
                 .lookup(&query.surface, query.dictionary_form.as_deref());
-            result.map(StorageResult::DictionaryLoaded).map_err(|_| {
+            let mut candidates = result.map_err(|_| {
                 *dictionary = None;
                 DocumentError::Unavailable
-            })
+            })?;
+            imports.rank_dictionary_candidates(&mut candidates, context.as_ref());
+            Ok(StorageResult::DictionaryLoaded(candidates))
         }
         StorageOperation::LoadVocabulary { query, offset } => storage
             .vocabulary_page(&query, offset)
@@ -317,7 +319,7 @@ fn execute(
                 .ok_or(DocumentError::NotFound)?;
             let (base, components) = imports.vocabulary_forms(&row.surface)?;
             let dictionary_ref = word_dictionary(dictionary, word_loader)?;
-            let (parts, candidates) = dictionary_ref
+            let (parts, mut candidates) = dictionary_ref
                 .parts(&row.surface, components)
                 .and_then(|parts| {
                     dictionary_ref
@@ -328,6 +330,7 @@ fn execute(
                     *dictionary = None;
                     DocumentError::Unavailable
                 })?;
+            imports.rank_dictionary_candidates(&mut candidates, None);
             Ok(StorageResult::VocabularyWordLoaded(Box::new(
                 yomoku_core::vocabulary::VocabularyWordDetails {
                     row,

@@ -96,9 +96,10 @@ pub(super) fn execute(
                 command.key(),
                 selection.segment_index,
             );
-            let details = result
+            let mut details = result
                 .map_err(|error| map_word_error(error, dictionary))?
                 .ok_or(DocumentError::NotFound)?;
+            imports.rank_dictionary_candidates(&mut details.candidates, None);
             Ok(EffectiveStorageResult::WordLoaded(
                 selection,
                 Box::new(details),

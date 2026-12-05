@@ -6,6 +6,7 @@ use yomoku_core::{
         AnalyzedToken, ChapterAnalysis, ImportAnalysis, ImportTokenContext, SplitMode,
         IMPORT_POLICY_SUFFIX, WORD_DICTIONARY_PREFIX,
     },
+    dictionary::fullwidth_numeral_form,
     document::{ChapterText, TextRange},
     storage::DocumentError,
     vocabulary::Surface,
@@ -16,7 +17,7 @@ pub(super) struct Refinement<'a> {
     dictionary: &'a Dictionary,
     index: FormIndex<'a>,
     forms: HashMap<String, IndexedForm>,
-    word_forms: HashMap<Surface, bool>,
+    word_forms: HashMap<String, bool>,
     readings: HashMap<String, Vec<String>>,
 }
 
@@ -49,23 +50,25 @@ impl<'a> Refinement<'a> {
         Ok(self.indexed_form(form)? == IndexedForm::Exact)
     }
 
+    fn contains_word(&mut self, form: &str) -> Result<bool, DocumentError> {
+        if let Some(&matches) = self.word_forms.get(form) {
+            return Ok(matches);
+        }
+        let matches = self
+            .dictionary
+            .contains_word(form)
+            .map_err(|_| DocumentError::Unavailable)?;
+        self.word_forms.insert(form.to_owned(), matches);
+        Ok(matches)
+    }
+
     fn refine_verb(
         &mut self,
         token: &mut AnalyzedToken,
         context: &ImportTokenContext,
     ) -> Result<(), DocumentError> {
         for candidate in context.derived_verbs.iter().rev() {
-            let matches = if let Some(matches) = self.word_forms.get(candidate) {
-                *matches
-            } else {
-                let matches = self
-                    .dictionary
-                    .contains_word(candidate.as_str())
-                    .map_err(|_| DocumentError::Unavailable)?;
-                self.word_forms.insert(candidate.clone(), matches);
-                matches
-            };
-            if matches {
+            if self.contains_word(candidate.as_str())? {
                 token.dictionary_form = Some(candidate.clone());
                 return Ok(());
             }
@@ -118,9 +121,13 @@ impl<'a> Refinement<'a> {
         if !first.is_japanese || context[0].standalone_grammar {
             return Ok(None);
         }
+        let expression_len = context[0].dictionary_expression_len;
         for (index, (token, grammar)) in tokens.iter().zip(context).enumerate().skip(1) {
+            let expression_part = index < expression_len;
             if !token.is_japanese
-                || (grammar.standalone_grammar && !grammar.compound_continuation)
+                || (grammar.standalone_grammar
+                    && !grammar.compound_continuation
+                    && !expression_part)
                 || grammar.starts_sentence
                 || grammar.compound_boundary_before
                 || end != token.anchor.range.start
@@ -141,6 +148,15 @@ impl<'a> Refinement<'a> {
             let surface = TextRange { start, end }
                 .slice(&chapter.text)
                 .map_err(|_| DocumentError::InvalidDocument)?;
+            if expression_part {
+                if index + 1 == expression_len {
+                    if self.contains_word(surface)? {
+                        longest = Some((index + 1, surface, end, true, None, None));
+                    }
+                    break;
+                }
+                continue;
+            }
             let indexed = self.indexed_form(surface)?;
             let exact = indexed == IndexedForm::Exact && !grammar.pending_ending;
             let mut reading = None;
@@ -194,6 +210,11 @@ impl<'a> Refinement<'a> {
     fn matches(&mut self, token: &AnalyzedToken) -> Result<bool, DocumentError> {
         if self.contains(&token.surface)? {
             return Ok(true);
+        }
+        if let Some(form) = fullwidth_numeral_form(&token.surface) {
+            if self.contains(&form)? {
+                return Ok(true);
+            }
         }
         match token.dictionary_form.as_ref() {
             Some(base) => self.contains(base.as_str()),

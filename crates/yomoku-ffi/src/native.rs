@@ -5,7 +5,7 @@ use std::{fs::File, os::fd::FromRawFd, sync::Arc};
 use yomoku_analysis::{AnalysisError, Analyzer};
 use yomoku_core::{
     analysis::{AnalysisProfile, ChapterAnalysis, ImportAnalysis, SplitMode},
-    document::{ChapterText, DocumentId},
+    document::{ChapterText, DocumentId, TextRange},
     reader_images::ReaderImageAsset,
     storage::DocumentError,
 };
@@ -41,6 +41,10 @@ impl PasteAnalyzer for NativeAnalyzer {
                 AnalysisError::UnsupportedProfile => DocumentError::Unavailable,
                 _ => DocumentError::InvalidDocument,
             })
+    }
+
+    fn is_inflected_verb(&mut self, text: &str, range: Option<TextRange>, base: &str) -> bool {
+        self.0.is_inflected_verb(text, range, base).unwrap_or(false)
     }
 }
 
