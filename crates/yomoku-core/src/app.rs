@@ -777,7 +777,7 @@ impl App for Yomoku {
             }
             Event::SelectDestination(destination) => {
                 if destination == Destination::Statistics
-                    && model.destination != Destination::Statistics
+                    && (model.settings_open || model.destination != Destination::Statistics)
                 {
                     model.invalidate_statistics();
                 }

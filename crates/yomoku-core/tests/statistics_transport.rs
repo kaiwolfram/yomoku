@@ -298,6 +298,38 @@ fn return_refreshes_external_mutations_and_invalidates_an_inflight_old_cutoff() 
 }
 
 #[test]
+fn selecting_statistics_from_settings_loads_today_with_a_fresh_cutoff() {
+    for core in cores() {
+        enter(&core);
+        let original = query(Timeframe::Today, NOW);
+        let mut effects = core.process_event(Event::SetStatisticsTimeframe {
+            timeframe: original.timeframe,
+            as_of_unix_ms: original.as_of_unix_ms,
+        });
+        resolve(&core, &mut effects, loaded(original));
+
+        core.process_event(Event::OpenSettings);
+        assert!(core.view().settings_open);
+        assert_eq!(core.view().statistics.query, Some(original));
+        enter(&core);
+        assert!(!core.view().settings_open);
+        assert_eq!(core.view().statistics.query, None);
+        assert_eq!(core.view().statistics.timeframe, Timeframe::Today);
+
+        let fresh = query(Timeframe::Today, NOW + 100);
+        let mut effects = core.process_event(Event::LoadStatistics {
+            as_of_unix_ms: fresh.as_of_unix_ms,
+        });
+        assert_eq!(
+            operation(&effects),
+            Some(&StorageOperation::LoadStatistics(fresh))
+        );
+        resolve(&core, &mut effects, loaded(fresh));
+        assert_eq!(core.view().statistics.query, Some(fresh));
+    }
+}
+
+#[test]
 fn changed_query_rejects_mismatched_results_and_does_not_launch_hidden_followup() {
     for core in cores() {
         enter(&core);
