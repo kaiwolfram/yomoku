@@ -7,7 +7,7 @@ use yomoku_core::{
     statistics::StatisticsTimeframe,
 };
 
-use super::{imports::fixture, *};
+use super::{imports::fixture, positions::position, *};
 
 fn rows(connection: &Connection, table: &str) -> Vec<Vec<Value>> {
     let mut statement = connection
@@ -202,6 +202,52 @@ fn old_release_snapshot_migrates_and_corrupt_candidates_leave_destination_intact
         Err(BackupError::InvalidBackup)
     );
     assert_eq!(fs::read(target.path()).unwrap(), before);
+}
+
+#[test]
+fn invalid_reader_position_leaves_destination_library_readable() {
+    let snapshot = TestDatabase::new();
+    let target = TestDatabase::new();
+    let mut candidate = Storage::open(snapshot.path()).unwrap();
+    candidate
+        .unanalyzed_fixture(&PasteText::new("最初の本".into()).unwrap())
+        .unwrap();
+    let book = candidate
+        .unanalyzed_fixture(&PasteText::new("猫と犬".into()).unwrap())
+        .unwrap();
+    candidate
+        .save_document_reading_position(book.document_id, position(&book, "猫".len()))
+        .unwrap()
+        .unwrap();
+    candidate
+        .connection
+        .execute("UPDATE reading_positions SET byte_offset = 1", [])
+        .unwrap();
+    assert_eq!(candidate.list_documents().unwrap().len(), 2);
+    assert!(matches!(
+        candidate.load_document_reader_snapshot(book.document_id),
+        Err(StorageError::InvalidDocument)
+    ));
+    drop(candidate);
+
+    let mut destination = Storage::open(target.path()).unwrap();
+    let original = destination
+        .unanalyzed_fixture(&PasteText::new("Keep this book".into()).unwrap())
+        .unwrap();
+    let original_library = destination.list_documents().unwrap();
+    drop(destination);
+
+    assert_eq!(
+        Storage::restore_backup_snapshot(&target.path(), &snapshot.path()),
+        Err(BackupError::InvalidBackup)
+    );
+    let mut destination = Storage::open(target.path()).unwrap();
+    assert_eq!(destination.list_documents().unwrap(), original_library);
+    let restored = destination
+        .load_document_reader_snapshot(original.document_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored.document, original.into());
 }
 
 #[test]

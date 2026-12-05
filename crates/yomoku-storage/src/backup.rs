@@ -66,7 +66,7 @@ fn validated_snapshot(path: &Path) -> Result<Storage, BackupError> {
         check_database(&connection, MIGRATIONS.len()).map_err(|_| BackupError::InvalidBackup)?;
     }
 
-    let storage =
+    let mut storage =
         Storage::with_reader_integrity(connection).map_err(|_| BackupError::Unavailable)?;
     storage
         .page_length()
@@ -83,9 +83,15 @@ fn validated_snapshot(path: &Path) -> Result<Storage, BackupError> {
     storage
         .load_feedback_signing_keys()
         .map_err(|_| BackupError::InvalidBackup)?;
-    storage
+    let documents = storage
         .list_documents()
         .map_err(|_| BackupError::InvalidBackup)?;
+    for document in documents {
+        storage
+            .load_document_reader_snapshot(document.document_id)
+            .map_err(|_| BackupError::InvalidBackup)?
+            .ok_or(BackupError::InvalidBackup)?;
+    }
     Ok(storage)
 }
 
