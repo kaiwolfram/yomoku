@@ -132,6 +132,8 @@ class MainActivity : ComponentActivity() {
             }
         } catch (_: ActivityNotFoundException) {
             owner.backups.pickerUnavailable(operation)
+        } catch (_: SecurityException) {
+            owner.backups.pickerUnavailable(operation)
         }
     }
 

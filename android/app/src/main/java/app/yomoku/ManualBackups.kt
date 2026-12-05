@@ -7,6 +7,7 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
 import app.yomoku.nativebridge.BackupError
 import java.io.File
 import java.io.IOException
@@ -22,7 +23,7 @@ internal enum class BackupOperation {
 }
 
 internal sealed interface BackupState {
-    data class Picking(val operation: BackupOperation) : BackupState
+    data class Picking(val operation: BackupOperation, val restored: Boolean = false) : BackupState
 
     data class ConfirmImport(val uri: Uri) : BackupState
 
@@ -35,15 +36,26 @@ internal sealed interface BackupState {
 internal class ManualBackups(
     private val resolver: ContentResolver,
     private val stagingRoot: File,
+    private val savedState: SavedStateHandle,
     private val session: () -> CoreSession,
     private val canStart: () -> Boolean,
     private val onRestored: () -> Unit,
 ) {
+    private companion object {
+        // Save false on completion so a retained owner overrides an older saved marker.
+        const val PENDING_EXPORT = "pendingBackupExport"
+    }
+
     // An already accepted native operation owns its staging file until the callback.
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
     private var closed = false
 
-    var state by mutableStateOf<BackupState?>(null)
+    var state by
+        mutableStateOf<BackupState?>(
+            if (savedState.get<Boolean>(PENDING_EXPORT) == true) {
+                BackupState.Picking(BackupOperation.Export, restored = true)
+            } else null
+        )
         private set
 
     val active: Boolean
@@ -55,16 +67,20 @@ internal class ManualBackups(
 
     fun begin(operation: BackupOperation): Boolean {
         if (closed || state != null || !canStart()) return false
+        if (operation == BackupOperation.Export) savedState[PENDING_EXPORT] = true
         state = BackupState.Picking(operation)
         return true
     }
 
     fun pickerResult(operation: BackupOperation, uri: Uri?) {
-        if (closed || state != BackupState.Picking(operation)) return
+        val picking = state as? BackupState.Picking ?: return
+        if (closed || picking.operation != operation) return
+        if (operation == BackupOperation.Export) savedState[PENDING_EXPORT] = false
         state = null
         if (uri == null) return
         when (operation) {
-            BackupOperation.Export -> start(operation, uri)
+            BackupOperation.Export ->
+                if (picking.restored) cleanInterruptedExport(uri) else start(operation, uri)
             BackupOperation.Import -> state = BackupState.ConfirmImport(uri)
         }
     }
@@ -76,6 +92,7 @@ internal class ManualBackups(
 
     fun pickerUnavailable(operation: BackupOperation) {
         if (state == BackupState.Picking(operation)) {
+            if (operation == BackupOperation.Export) savedState[PENDING_EXPORT] = false
             state = BackupState.Notice(R.string.backup_picker_unavailable)
         }
     }
@@ -86,6 +103,20 @@ internal class ManualBackups(
 
     fun close() {
         closed = true
+    }
+
+    private fun cleanInterruptedExport(uri: Uri) {
+        state = BackupState.Running(BackupOperation.Export)
+        scope.launch {
+            val deleted = withContext(Dispatchers.IO) { deleteIncompleteExport(uri) }
+            if (!closed) {
+                state =
+                    BackupState.Notice(
+                        if (deleted) R.string.backup_export_interrupted
+                        else R.string.backup_export_incomplete_file
+                    )
+            }
+        }
     }
 
     private fun start(operation: BackupOperation, uri: Uri) {
@@ -154,10 +185,11 @@ internal class ManualBackups(
         }
     }
 
-    private fun deleteIncompleteExport(uri: Uri) {
-        // CreateDocument creates a new document. Providers can decline deletion.
-        runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+    // CreateDocument creates a new document. Providers can decline deletion.
+    private fun deleteIncompleteExport(uri: Uri): Boolean = runCatching {
+        DocumentsContract.deleteDocument(resolver, uri)
     }
+        .getOrDefault(false)
 }
 
 /** Clean only our staging directory, once per process, before accepting new files. */

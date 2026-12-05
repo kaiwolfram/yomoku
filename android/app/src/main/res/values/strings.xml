@@ -52,6 +52,8 @@
     <string name="backup_imported">Backup imported.</string>
     <string name="backup_failed">Backup failed</string>
     <string name="backup_export_failed">Could not save the backup. Check the destination and available space, then try again.</string>
+    <string name="backup_export_interrupted">Backup export was interrupted.</string>
+    <string name="backup_export_incomplete_file">Backup export was interrupted. An incomplete file may remain.</string>
     <string name="backup_invalid">This file is damaged or uses an unsupported backup format.</string>
     <string name="backup_import_failed">Could not restore the backup. Check that the file is accessible and that your device has enough space.</string>
     <string name="backup_picker_unavailable">The system file picker could not open.</string>

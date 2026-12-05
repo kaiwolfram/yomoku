@@ -1,11 +1,13 @@
 package app.yomoku
 
 import android.app.Activity
+import android.app.Application.ActivityLifecycleCallbacks
 import android.app.Instrumentation.ActivityMonitor
 import android.app.Instrumentation.ActivityResult
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.Bundle
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -14,6 +16,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.yomoku.shared.Destination
 import app.yomoku.shared.Event
 import app.yomoku.shared.PageLength
+import java.io.DataInputStream
+import java.io.FileNotFoundException
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -28,8 +32,64 @@ class ManualBackupsTest {
 
     private fun owner() = ViewModelProvider(isolated.activity)[CoreSessionOwner::class.java]
 
-    private fun fixture(): Uri =
-        Uri.parse("content://app.yomoku.test.backup-fixtures/backup-${System.nanoTime()}")
+    private fun fixture(denyDeletion: Boolean = false): Uri {
+        val directory = if (denyDeletion) "deny-deletion/" else ""
+        return Uri.parse(
+            "content://app.yomoku.test.backup-fixtures/${directory}backup-${System.nanoTime()}"
+        )
+    }
+
+    private fun deleteAttempts(uri: Uri): Int =
+        checkNotNull(resolver.call(uri, "deleteAttempts", uri.lastPathSegment, null))
+            .getInt("count")
+
+    private fun recreateWithoutViewModels() {
+        val previous = owner()
+        compose.runOnIdle {
+            isolated.activity.registerActivityLifecycleCallbacks(
+                object : ActivityLifecycleCallbacks {
+                    override fun onActivityPostSaveInstanceState(
+                        activity: Activity,
+                        state: Bundle,
+                    ) {
+                        // Keep the framework's saved state, as when returning after process death.
+                        (activity as MainActivity).viewModelStore.clear()
+                    }
+
+                    override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+
+                    override fun onActivityStarted(activity: Activity) = Unit
+
+                    override fun onActivityResumed(activity: Activity) = Unit
+
+                    override fun onActivityPaused(activity: Activity) = Unit
+
+                    override fun onActivityStopped(activity: Activity) = Unit
+
+                    override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) =
+                        Unit
+
+                    override fun onActivityDestroyed(activity: Activity) = Unit
+                }
+            )
+        }
+        isolated.recreate()
+        assertNotSame(previous, owner())
+    }
+
+    private fun beginExport() {
+        compose.runOnIdle { assertTrue(owner().backups.begin(BackupOperation.Export)) }
+    }
+
+    private fun deliverExportResult(uri: Uri?) = compose.runOnIdle {
+        owner().backups.pickerResult(BackupOperation.Export, uri)
+    }
+
+    private fun assertBackupFile(uri: Uri) {
+        val signature = ByteArray(8)
+        DataInputStream(checkNotNull(resolver.openInputStream(uri))).use { it.readFully(signature) }
+        assertEquals("YOMOKUDB", signature.toString(Charsets.US_ASCII))
+    }
 
     private fun pick(action: String, row: String, uri: Uri?) {
         val monitor: ActivityMonitor =
@@ -78,11 +138,7 @@ class ManualBackupsTest {
             val old = owner().session
             pickExport(uri)
             compose.waitUntil(30_000) { owner().backups.state == null }
-            val signature = ByteArray(8)
-            java.io.DataInputStream(checkNotNull(resolver.openInputStream(uri))).use {
-                it.readFully(signature)
-            }
-            assertEquals("YOMOKUDB", signature.toString(Charsets.US_ASCII))
+            assertBackupFile(uri)
             pageLength(PageLength.CHARACTERS750)
 
             pickImport(uri)
@@ -103,6 +159,87 @@ class ManualBackupsTest {
         } finally {
             resolver.delete(uri, null, null)
         }
+    }
+
+    @Test
+    fun retainedOwnerExportsAfterActivityRecreation() {
+        val uri = fixture()
+        try {
+            openSettings()
+            val backups = owner().backups
+            beginExport()
+            isolated.recreate()
+            assertSame(backups, owner().backups)
+            deliverExportResult(uri)
+            compose.waitUntil(30_000) { backups.state == null }
+            assertBackupFile(uri)
+
+            recreateWithoutViewModels()
+            deliverExportResult(uri)
+            assertNull(owner().backups.state)
+            assertEquals(0, deleteAttempts(uri))
+        } finally {
+            resolver.delete(uri, null, null)
+        }
+    }
+
+    @Test
+    fun restoredExportDeletesAbandonedDocumentOnce() = verifyInterruptedExport(denyDeletion = false)
+
+    @Test
+    fun restoredExportWarnsWhenProviderDeclinesDeletion() =
+        verifyInterruptedExport(denyDeletion = true)
+
+    private fun verifyInterruptedExport(denyDeletion: Boolean) {
+        val uri = fixture(denyDeletion)
+        checkNotNull(resolver.openOutputStream(uri, "wt")).close()
+        try {
+            openSettings()
+            beginExport()
+            recreateWithoutViewModels()
+            deliverExportResult(uri)
+            deliverExportResult(uri)
+            compose.waitUntil(10_000) { owner().backups.state is BackupState.Notice }
+            val message =
+                if (denyDeletion) "Backup export was interrupted. An incomplete file may remain."
+                else "Backup export was interrupted."
+            compose.onNodeWithText(message).assertIsDisplayed()
+            compose.onNodeWithText("Close").performClick()
+
+            // Saving again after the result must not restore the consumed marker.
+            recreateWithoutViewModels()
+            deliverExportResult(uri)
+            assertNull(owner().backups.state)
+            assertEquals(1, deleteAttempts(uri))
+            if (denyDeletion) {
+                checkNotNull(resolver.openInputStream(uri)).use { assertEquals(-1, it.read()) }
+            } else {
+                assertThrows(FileNotFoundException::class.java) { resolver.openInputStream(uri) }
+            }
+        } finally {
+            resolver.delete(uri, null, null)
+        }
+    }
+
+    @Test
+    fun restoredExportCancellationIgnoresAStaleResult() {
+        openSettings()
+        beginExport()
+        recreateWithoutViewModels()
+        deliverExportResult(null)
+        deliverExportResult(fixture())
+        assertNull(owner().backups.state)
+    }
+
+    @Test
+    fun unavailableExportPickerClearsSavedRequest() {
+        openSettings()
+        beginExport()
+        compose.runOnIdle { owner().backups.pickerUnavailable(BackupOperation.Export) }
+        compose.onNodeWithText("The system file picker could not open.").assertIsDisplayed()
+        recreateWithoutViewModels()
+        deliverExportResult(fixture())
+        assertNull(owner().backups.state)
     }
 
     @Test

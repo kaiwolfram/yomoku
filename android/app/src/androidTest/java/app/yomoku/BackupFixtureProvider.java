@@ -4,13 +4,18 @@ import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Writable test document provider for picker results, running in the test APK. */
 public class BackupFixtureProvider extends ContentProvider {
+    private final ConcurrentHashMap<String, Integer> documentDeleteAttempts = new ConcurrentHashMap<>();
+
     @Override
     public boolean onCreate() { return true; }
 
@@ -31,6 +36,27 @@ public class BackupFixtureProvider extends ContentProvider {
             throw new IllegalArgumentException("Invalid fixture name");
         }
         return new File(getContext().getCacheDir(), name);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public Bundle call(String method, String arg, Bundle extras) {
+        if ("android:deleteDocument".equals(method)) {
+            Uri uri = Build.VERSION.SDK_INT >= 33
+                    ? extras.getParcelable("uri", Uri.class) : extras.getParcelable("uri");
+            File document = file(uri);
+            documentDeleteAttempts.merge(document.getName(), 1, Integer::sum);
+            if (uri.getPathSegments().contains("deny-deletion") || !document.delete()) {
+                throw new UnsupportedOperationException("Document cannot be deleted");
+            }
+            return Bundle.EMPTY;
+        }
+        if ("deleteAttempts".equals(method)) {
+            Bundle result = new Bundle();
+            result.putInt("count", documentDeleteAttempts.getOrDefault(arg, 0));
+            return result;
+        }
+        return super.call(method, arg, extras);
     }
 
     @Override

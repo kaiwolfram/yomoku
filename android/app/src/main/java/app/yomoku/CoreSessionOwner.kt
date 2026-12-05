@@ -7,6 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
@@ -17,6 +19,7 @@ internal class CoreSessionOwner
 private constructor(
     application: Application,
     private val isolatedDirectory: File?,
+    savedState: SavedStateHandle,
 ) : AndroidViewModel(application) {
     companion object {
         const val ISOLATED_DATABASE = "app.yomoku.test.ISOLATED_DATABASE"
@@ -28,7 +31,7 @@ private constructor(
                         Files.createTempDirectory(application.cacheDir.toPath(), "yomoku-test-")
                             .toFile()
                     else null
-                CoreSessionOwner(application, directory)
+                CoreSessionOwner(application, directory, createSavedStateHandle())
             }
         }
     }
@@ -58,6 +61,7 @@ private constructor(
         ManualBackups(
             application.contentResolver,
             File(application.noBackupFilesDir, "manual-backups"),
+            savedState,
             { session },
             { backupActionsEnabled },
             ::reloadAfterRestore,
