@@ -25,12 +25,8 @@ class ReaderStatusBordersTest {
         compose.setContent {
             YomokuTheme {
                 ReaderWordPanel(
-                    ReaderWordHeader(
-                        "猫",
-                        null,
-                        null,
-                        ReaderVocabulary(VocabularyId(1), status.value),
-                    ),
+                    surface = "猫",
+                    status = status.value,
                     enabled = true,
                     onClose = {},
                     onStatus = { status.value = it },

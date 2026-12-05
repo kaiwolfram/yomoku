@@ -98,6 +98,8 @@ pub struct Model {
     vocabulary_failed_offset: Option<u64>,
     vocabulary_refresh: Option<vocabulary::VocabularyRefresh>,
     vocabulary_status_changes_membership: bool,
+    dictionary_parents: Vec<dictionary_lookup::DictionaryFrame>,
+    dictionary_part_status: Option<dictionary_lookup::PartStatus>,
     statistics: crate::statistics::StatisticsState,
     statistics_request_sequence: u64,
     statistics_preference_request: Option<(u64, Option<crate::statistics::StatisticsTimeframe>)>,
@@ -273,9 +275,17 @@ pub enum Event {
     CheckAnkiSetup(crate::anki::AnkiSetupRequest),
     ChooseDictionaryPart {
         selection: crate::anki::AnkiSelection,
-        part: Option<u64>,
+        part: u64,
     },
+    BackDictionaryPart(crate::anki::AnkiSelection),
     RetryDictionaryPart(crate::anki::AnkiSelection),
+    SetDictionaryPartStatus {
+        selection: crate::anki::AnkiSelection,
+        status: crate::vocabulary::VocabularyStatus,
+        occurred_at_unix_ms: i64,
+    },
+    RetryDictionaryPartStatus,
+    CancelDictionaryPartStatus,
     SetDocumentRead {
         document_id: DocumentId,
         is_read: bool,
@@ -369,6 +379,9 @@ pub enum Event {
     DictionaryLookupFinished(crate::anki::AnkiSelection, StorageResult),
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
+    DictionaryPartStatusFinished(u64, StorageResult),
+    #[serde(skip)]
+    #[cfg_attr(feature = "facet_typegen", facet(skip))]
     FeedbackFinished(#[cfg_attr(feature = "facet_typegen", facet(opaque))] FeedbackResult),
 }
 
@@ -416,6 +429,7 @@ pub struct ViewModel {
     pub effective_reader_tokens: Option<EffectiveReaderPage>,
     pub effective_reader_word: Option<EffectiveReaderWordState>,
     pub effective_reader_status: Option<EffectiveStatusState>,
+    pub dictionary_part_status: Option<EffectiveStatusState>,
     pub feedback_status: Option<FeedbackStatus>,
 }
 
@@ -469,6 +483,9 @@ impl App for Yomoku {
         }
         if let Event::DictionaryLookupFinished(selection, result) = event {
             return self.finish_dictionary_lookup(selection, result, model);
+        }
+        if let Event::DictionaryPartStatusFinished(attempt, result) = event {
+            return self.finish_dictionary_part_status(attempt, result, model);
         }
         if let Some(command) = self.update_dictionary_lookup(&event, model) {
             return command;
@@ -923,6 +940,7 @@ impl App for Yomoku {
                     | StorageResult::StatisticsTimeframeSaved(_)
                     | StorageResult::VocabularyWordLoaded(_)
                     | StorageResult::DictionaryLoaded(_)
+                    | StorageResult::DictionaryPartStatusChanged { .. }
                     | StorageResult::VocabularyWordStatusChanged(_)
                     | StorageResult::VocabularyLoaded(_)
                     | StorageResult::AnkiSettingsLoaded(_)
@@ -1071,8 +1089,13 @@ impl App for Yomoku {
             | Event::VocabularyFinished(..)
             | Event::VocabularyWordFinished(..)
             | Event::ChooseDictionaryPart { .. }
+            | Event::BackDictionaryPart(_)
             | Event::RetryDictionaryPart(_)
             | Event::DictionaryLookupFinished(..)
+            | Event::SetDictionaryPartStatus { .. }
+            | Event::RetryDictionaryPartStatus
+            | Event::CancelDictionaryPartStatus
+            | Event::DictionaryPartStatusFinished(..)
             | Event::OpenVocabularyWord(_)
             | Event::DismissVocabularyWord
             | Event::RetryVocabularyWord
@@ -1157,6 +1180,7 @@ impl App for Yomoku {
             effective_reader_tokens: model.effective_reader.page().cloned(),
             effective_reader_word: Some(model.effective_reader.word_state()),
             effective_reader_status: Some(model.effective_reader.status_state()),
+            dictionary_part_status: model.dictionary_part_status_view(),
             feedback_status: model.feedback_status,
         }
     }
@@ -1289,6 +1313,9 @@ impl Model {
     }
 
     fn clear_reader_word(&mut self) {
+        if self.vocabulary.word.is_none() {
+            self.dictionary_parents.clear();
+        }
         self.effective_reader.dismiss_word();
     }
 

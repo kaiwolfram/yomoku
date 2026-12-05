@@ -39,7 +39,11 @@ internal fun VocabularyScreen(
     val anchor = remember(sessionKey, query) { VocabularyScrollAnchor() }
     SideEffect { anchor.replace(displayed.rows, scroll) }
     val enabled = (!view.storageBusy || state.loading) && state.wordStatus == null
-    val canOpenWord = !view.storageBusy && !state.loading && state.wordStatus == null
+    val canOpenWord =
+        !view.storageBusy &&
+            !state.loading &&
+            state.wordStatus == null &&
+            view.dictionaryPartStatus == null
     VocabularyWordSheet(view, dispatch, ankiBrowser)
     // The core owns attempted/error state. Resuming visibility or unrelated work
     // can start an unattempted read, but cannot retry a failed page.
@@ -71,7 +75,10 @@ internal fun VocabularyScreen(
         }
     }
     Column(Modifier.fillMaxSize()) {
-        if (state.word == null) VocabularyWordStatusRetry(view, dispatch)
+        if (state.word == null) {
+            VocabularyWordStatusRetry(view, dispatch)
+            DictionaryPartStatusRetry(view, dispatch)
+        }
         LazyColumn(
             modifier = Modifier.weight(1f).testTag("vocabulary_scroll"),
             state = scroll,

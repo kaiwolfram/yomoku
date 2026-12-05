@@ -400,28 +400,29 @@ fn choose_part(
     word: &EffectiveWordDetails,
     surface: Option<&str>,
 ) -> EffectiveWordDetails {
-    let part = surface.map(|surface| {
-        word.lookup
-            .parts
-            .iter()
-            .position(|part| part.surface == surface)
-            .unwrap() as u64
-    });
-    let changed = settled(
-        router,
-        Event::ChooseDictionaryPart {
-            selection: AnkiSelection::Effective {
-                selection: word.selection,
-                lookup_revision: word.lookup.revision,
+    let selection = AnkiSelection::Effective {
+        selection: word.selection,
+        lookup_revision: word.lookup.revision,
+    };
+    let view = if let Some(surface) = surface {
+        settled(
+            router,
+            Event::ChooseDictionaryPart {
+                selection,
+                part: word
+                    .lookup
+                    .parts
+                    .iter()
+                    .position(|part| part.surface == surface)
+                    .unwrap() as u64,
             },
-            part,
-        },
-    )
-    .effective_reader_word
-    .unwrap()
-    .details
-    .unwrap();
-    assert_eq!(changed.lookup.active, part);
+        )
+    } else {
+        router.update(Event::BackDictionaryPart(selection), |_| {});
+        router.view()
+    };
+    let changed = view.effective_reader_word.unwrap().details.unwrap();
+    assert_eq!(changed.lookup.part.is_some(), surface.is_some());
     assert_eq!(changed.lookup.error, None);
     assert_eq!(
         changed.candidates.surface,
@@ -606,8 +607,9 @@ fn particle_expressions_and_decimal_counters_keep_complete_spans_and_matching_pa
             assert!(word.lookup.parts.iter().all(|part| part.surface == "度"));
         }
         for &(part, gloss) in parts {
-            word = choose_part(&router, &word, Some(part));
-            assert!(has_gloss(&word.candidates, gloss), "{part}");
+            let child = choose_part(&router, &word, Some(part));
+            assert!(has_gloss(&child.candidates, gloss), "{part}");
+            word = choose_part(&router, &child, None);
         }
         router.update(Event::DismissReaderWord, |_| {});
     }

@@ -24,9 +24,23 @@ internal fun copyLookup() =
             ),
             DictionaryPart("か\u3099", null, TextRange(TextOffset(4), TextOffset(10)), false),
         ),
+        frameId = 1UL,
         revision = 1UL,
         loading = false,
     )
+
+internal fun copyPart(index: Int): DictionaryLookup {
+    val part = copyLookup().parts[index]
+    val id = (index + 2).toULong()
+    return DictionaryLookup(
+        DictionaryQuery(part.surface, part.dictionaryForm),
+        emptyList(),
+        part = DictionaryPartSelection(part.range),
+        frameId = id,
+        revision = id,
+        loading = false,
+    )
+}
 
 internal fun assertCopiedWord(compose: ComposeTestRule, context: Context, expected: String) {
     val button = compose.onNodeWithTag("word_copy")

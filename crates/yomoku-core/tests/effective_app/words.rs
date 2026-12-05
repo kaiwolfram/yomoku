@@ -14,8 +14,11 @@ fn selection(f: &Fixture) -> EffectiveReaderSelection {
 }
 
 #[test]
-fn dictionary_choices_keep_word_identity_validate_revisions_and_retry_the_same_part() {
-    use yomoku_core::{anki::AnkiSelection, dictionary::DictionaryPart};
+fn dictionary_parts_validate_revisions_and_restore_parent_even_during_a_lookup() {
+    use yomoku_core::{
+        anki::AnkiSelection,
+        dictionary::{DictionaryPart, DictionaryPartContext, DictionaryPartDetails},
+    };
     let f = Fixture::new(false);
     f.load();
     let page = f.core.view().effective_reader_tokens.unwrap();
@@ -23,11 +26,24 @@ fn dictionary_choices_keep_word_identity_validate_revisions_and_retry_the_same_p
         page: page.identity,
         segment_index: page.tokens[2].segment_index,
     };
+    let current = || {
+        f.core
+            .view()
+            .effective_reader_word
+            .unwrap()
+            .details
+            .unwrap()
+    };
+    let owner = || AnkiSelection::Effective {
+        selection: selected,
+        lookup_revision: current().lookup.revision,
+    };
     let mut original = details(&f, selected);
+    let range = range(0, 4);
     original.parts = vec![DictionaryPart {
         surface: "𠮷".into(),
         dictionary_form: None,
-        range: range(0, 4),
+        range,
         primary: true,
     }];
     let mut effects = f
@@ -38,69 +54,42 @@ fn dictionary_choices_keep_word_identity_validate_revisions_and_retry_the_same_p
         &mut effects,
         StorageResult::Effective(Output::WordLoaded(selected, Box::new(original))),
     );
-    let before = f
+    let before = current();
+    let root = owner();
+    assert!(f
         .core
-        .view()
-        .effective_reader_word
-        .unwrap()
-        .details
-        .unwrap();
-    let owner = AnkiSelection::Effective {
-        selection: selected,
-        lookup_revision: before.lookup.revision,
+        .process_event(Event::BackDictionaryPart(root))
+        .is_empty());
+    assert!(f
+        .core
+        .process_event(Event::ChooseDictionaryPart {
+            selection: root,
+            part: 99
+        })
+        .is_empty());
+
+    let choose = |selection| {
+        f.core
+            .process_event(Event::ChooseDictionaryPart { selection, part: 0 })
     };
-    assert!(f
-        .core
-        .process_event(Event::ChooseDictionaryPart {
-            selection: owner,
-            part: None
-        })
-        .is_empty());
-    assert!(f
-        .core
-        .process_event(Event::ChooseDictionaryPart {
-            selection: owner,
-            part: Some(99)
-        })
-        .is_empty());
-    let mut effects = f.core.process_event(Event::ChooseDictionaryPart {
-        selection: owner,
-        part: Some(0),
-    });
-    let query = operation(&effects);
-    let StorageOperation::LookupDictionary(query, context) = query else {
+    let mut effects = choose(root);
+    let frozen = operation(&effects);
+    let StorageOperation::LookupDictionary(query, context) = &frozen else {
         panic!("dictionary read only")
     };
     assert_eq!(query.surface, "𠮷");
-    let part = &before.lookup.parts[0];
     assert_eq!(
         context,
-        Some(yomoku_core::dictionary::DictionaryPartContext {
-            surface: before.lookup.whole.surface.clone(),
-            range: part.range,
-        })
+        &DictionaryPartContext {
+            surface: before.lookup.query.surface.clone(),
+            range,
+        }
     );
-    let current = f
-        .core
-        .view()
-        .effective_reader_word
-        .unwrap()
-        .details
-        .unwrap();
-    let current_owner = AnkiSelection::Effective {
-        selection: selected,
-        lookup_revision: current.lookup.revision,
-    };
-    assert!(current.lookup.loading && current.lookup.revision > before.lookup.revision);
-    assert!(f
-        .core
-        .process_event(Event::ChooseDictionaryPart {
-            selection: current_owner,
-            part: None
-        })
-        .is_empty());
+    let part_owner = owner();
+    assert!(current().lookup.loading);
+    assert!(choose(part_owner).is_empty());
     f.core.process_event(Event::DictionaryLookupFinished(
-        owner,
+        root,
         StorageResult::Failed(DocumentError::NotFound),
     ));
     assert!(f.core.view().storage_busy);
@@ -109,59 +98,50 @@ fn dictionary_choices_keep_word_identity_validate_revisions_and_retry_the_same_p
         &mut effects,
         StorageResult::Failed(DocumentError::Unavailable),
     );
-    let mut retry = f
-        .core
-        .process_event(Event::RetryDictionaryPart(current_owner));
-    assert_eq!(
-        operation(&retry),
-        StorageOperation::LookupDictionary(query.clone(), context)
-    );
+
+    let mut retry = f.core.process_event(Event::RetryDictionaryPart(part_owner));
+    assert_eq!(operation(&retry), frozen);
     let candidates = DictionaryCandidates {
-        surface: query.surface,
-        dictionary_form: query.dictionary_form,
+        surface: query.surface.clone(),
+        dictionary_form: query.dictionary_form.clone(),
         words: vec![],
         names: vec![],
     };
     resolve(
         &f.core,
         &mut retry,
-        StorageResult::DictionaryLoaded(candidates.clone()),
+        StorageResult::DictionaryLoaded(Box::new(DictionaryPartDetails {
+            candidates: candidates.clone(),
+            parts: vec![],
+            row: None,
+        })),
     );
-    let current = f
-        .core
-        .view()
-        .effective_reader_word
-        .unwrap()
-        .details
-        .unwrap();
-    assert_eq!(current.candidates, candidates);
-    assert_eq!(current.token, before.token);
-    assert_eq!(current.encountered, before.encountered);
-    assert_eq!(current.lookup.active, Some(0));
-    assert!(f
-        .core
-        .process_event(Event::ChooseDictionaryPart {
-            selection: owner,
-            part: None
-        })
-        .is_empty());
-    let owner = AnkiSelection::Effective {
-        selection: selected,
-        lookup_revision: current.lookup.revision,
-    };
-    let mut whole = f.core.process_event(Event::ChooseDictionaryPart {
-        selection: owner,
-        part: None,
-    });
-    assert_eq!(
-        operation(&whole),
-        StorageOperation::LookupDictionary(before.lookup.whole, None)
+    assert_eq!(current().candidates, candidates);
+    assert_eq!(current().token, before.token);
+    assert_eq!(current().lookup.part.as_ref().unwrap().range, range);
+    assert!(choose(root).is_empty());
+    f.core.process_event(Event::BackDictionaryPart(owner()));
+    assert_eq!(current().candidates, before.candidates);
+    assert_eq!(current().lookup.frame_id, before.lookup.frame_id);
+    assert_ne!(owner(), root);
+
+    let mut pending = choose(owner());
+    f.core.process_event(Event::BackDictionaryPart(owner()));
+    resolve(
+        &f.core,
+        &mut pending,
+        StorageResult::Failed(DocumentError::Unavailable),
     );
+    assert!(current().lookup.part.is_none());
+    assert!(current().lookup.error.is_none());
+    assert_eq!(current().candidates, before.candidates);
+
+    let mut pending = choose(owner());
     f.core.process_event(Event::DismissReaderWord);
     resolve(
         &f.core,
-        &mut whole,
-        StorageResult::DictionaryLoaded(before.candidates),
+        &mut pending,
+        StorageResult::Failed(DocumentError::Unavailable),
     );
     assert!(f
         .core
@@ -171,15 +151,7 @@ fn dictionary_choices_keep_word_identity_validate_revisions_and_retry_the_same_p
         .details
         .is_none());
     load_word(&f, selected, None);
-    let reopened = f
-        .core
-        .view()
-        .effective_reader_word
-        .unwrap()
-        .details
-        .unwrap();
-    assert_eq!(reopened.lookup.active, None);
-    assert!(reopened.lookup.revision > current.lookup.revision);
+    assert!(current().lookup.part.is_none());
 }
 
 fn details(f: &Fixture, selection: EffectiveReaderSelection) -> EffectiveReaderWordDetails {

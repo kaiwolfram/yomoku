@@ -313,19 +313,17 @@ fn selected_part_highlights_its_exact_occurrence_even_outside_the_clipped_page()
     let start = f.chapter.text.rfind('と').unwrap();
     f.page.identity.base.page.range = range(&f.chapter.text, start, start + "と".len());
     f.page.tokens[0].display_range = range("と", 0, "と".len());
-    f.details.lookup.parts = vec![DictionaryPart {
-        surface: "猫".into(),
-        dictionary_form: None,
+    f.details.lookup.query.surface = "猫".into();
+    f.details.lookup.part = Some(DictionaryPartSelection {
         range: range("猫と猫", 0, "猫".len()),
-        primary: true,
-    }];
-    f.details.lookup.active = Some(0);
+        row: None,
+    });
     f.details.candidates.surface = "猫".into();
     assert_eq!(
         f.note().unwrap().fields()[3],
         "<strong class=\"yomoku-target\">猫</strong>と猫。"
     );
-    f.details.lookup.parts[0].range = range("猫と猫", "猫と".len(), "猫と猫".len());
+    f.details.lookup.part.as_mut().unwrap().range = range("猫と猫", "猫と".len(), "猫と猫".len());
     assert_eq!(
         f.note().unwrap().fields()[3],
         "猫と<strong class=\"yomoku-target\">猫</strong>。"

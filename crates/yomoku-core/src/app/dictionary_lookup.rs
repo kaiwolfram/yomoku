@@ -1,9 +1,26 @@
-//! Shared Reader/Vocabulary choice validation and read-only lookup ownership.
+//! Shared drill-down navigation and exact-surface status writes.
 use super::*;
 use crate::{
     anki::AnkiSelection,
-    dictionary::{DictionaryCandidates, DictionaryLookup},
+    dictionary::{
+        valid_parts, DictionaryCandidates, DictionaryLookup, DictionaryPartContext,
+        DictionaryPartSelection, DictionaryPartStatusCommand, DictionaryQuery,
+    },
+    document::TextRange,
+    reader::ReaderVocabulary,
+    vocabulary::{Surface, VocabularyStatus},
 };
+
+pub(super) struct DictionaryFrame {
+    lookup: DictionaryLookup,
+    candidates: DictionaryCandidates,
+}
+
+pub(super) struct PartStatus {
+    selection: AnkiSelection,
+    command: DictionaryPartStatusCommand,
+    error: Option<DocumentError>,
+}
 
 impl Model {
     fn dictionary_word_mut(
@@ -37,6 +54,60 @@ impl Model {
             }
         }
     }
+
+    fn next_dictionary_revision(&mut self, selection: AnkiSelection) -> Option<u64> {
+        match selection {
+            AnkiSelection::Effective { .. } => self.effective_reader.next_dictionary_revision(),
+            AnkiSelection::Vocabulary(_) => self
+                .vocabulary_request_sequence
+                .checked_add(1)
+                .inspect(|sequence| self.vocabulary_request_sequence = *sequence),
+        }
+    }
+
+    fn apply_dictionary_revision(
+        &mut self,
+        selection: AnkiSelection,
+        revision: u64,
+    ) -> AnkiSelection {
+        match selection {
+            AnkiSelection::Effective { selection, .. } => AnkiSelection::Effective {
+                selection,
+                lookup_revision: revision,
+            },
+            AnkiSelection::Vocabulary(mut selection) => {
+                selection.generation = revision;
+                self.vocabulary
+                    .word
+                    .as_mut()
+                    .expect("validated word")
+                    .selection = selection;
+                AnkiSelection::Vocabulary(selection)
+            }
+        }
+    }
+
+    fn dictionary_idle(&self) -> bool {
+        !self.storage_busy()
+            && !self.completion_pending()
+            && !self.effective_mutation_pending()
+            && self.vocabulary.word_status.is_none()
+            && self.dictionary_part_status.is_none()
+            && self.deferred_reader_event.is_none()
+    }
+
+    pub(super) fn dictionary_part_status_view(&self) -> Option<EffectiveStatusState> {
+        self.dictionary_part_status
+            .as_ref()
+            .map(|status| EffectiveStatusState {
+                pending: true,
+                busy: matches!(
+                    self.pending_storage,
+                    PendingStorage::DictionaryPartStatus(_)
+                ),
+                error: status.error,
+            })
+    }
 }
 
 impl Yomoku {
@@ -45,69 +116,201 @@ impl Yomoku {
         event: &Event,
         model: &mut Model,
     ) -> Option<Command<Effect, Event>> {
-        let (selection, part, retry) = match event {
-            Event::ChooseDictionaryPart { selection, part } => (*selection, *part, false),
-            Event::RetryDictionaryPart(selection) => (*selection, None, true),
-            _ => return None,
-        };
-        if model.storage_busy()
-            || model.completion_pending()
-            || model.effective_mutation_pending()
-            || model.vocabulary.word_status.is_some()
-            || model.deferred_reader_event.is_some()
-        {
-            return Some(Command::done());
-        }
-        let Some((lookup, _)) = model.dictionary_word_mut(selection) else {
-            return Some(Command::done());
-        };
-        let part = if retry { lookup.active } else { part };
-        if lookup.loading || (retry && lookup.error.is_none()) || (!retry && part == lookup.active)
-        {
-            return Some(Command::done());
-        }
-        let Some((query, context)) = lookup.query(part) else {
-            return Some(Command::done());
-        };
-        let revision = match selection {
-            AnkiSelection::Effective { .. } => model.effective_reader.next_dictionary_revision(),
-            AnkiSelection::Vocabulary(_) => model
-                .vocabulary_request_sequence
-                .checked_add(1)
-                .inspect(|sequence| model.vocabulary_request_sequence = *sequence),
-        };
-        let Some(revision) = revision else {
-            return Some(Command::done());
-        };
-        let Some((lookup, _)) = model.dictionary_word_mut(selection) else {
-            return Some(Command::done());
-        };
-        lookup.active = part;
-        lookup.revision = revision;
-        lookup.loading = true;
-        lookup.error = None;
-        let selection = match selection {
-            AnkiSelection::Effective { selection, .. } => AnkiSelection::Effective {
-                selection,
-                lookup_revision: revision,
-            },
-            AnkiSelection::Vocabulary(mut selection) => {
-                selection.generation = revision;
-                model
-                    .vocabulary
-                    .word
-                    .as_mut()
-                    .expect("validated word")
-                    .selection = selection;
-                AnkiSelection::Vocabulary(selection)
+        Some(match *event {
+            Event::ChooseDictionaryPart { selection, part } if model.dictionary_idle() => {
+                self.open_dictionary_part(selection, part, model)
             }
+            Event::BackDictionaryPart(selection) => self.back_dictionary_part(selection, model),
+            Event::RetryDictionaryPart(selection) if model.dictionary_idle() => {
+                self.retry_dictionary_part(selection, model)
+            }
+            Event::SetDictionaryPartStatus {
+                selection,
+                status,
+                occurred_at_unix_ms,
+            } if model.dictionary_idle() => {
+                self.set_dictionary_part_status(selection, status, occurred_at_unix_ms, model)
+            }
+            Event::RetryDictionaryPartStatus
+                if !model.storage_busy()
+                    && model
+                        .dictionary_part_status
+                        .as_ref()
+                        .is_some_and(|write| write.error.is_some()) =>
+            {
+                self.dispatch_dictionary_part_status(model)
+            }
+            Event::CancelDictionaryPartStatus
+                if !model.storage_busy() && model.dictionary_part_status.is_some() =>
+            {
+                model.dictionary_part_status = None;
+                render::render()
+            }
+            Event::ChooseDictionaryPart { .. }
+            | Event::RetryDictionaryPart(_)
+            | Event::SetDictionaryPartStatus { .. }
+            | Event::RetryDictionaryPartStatus
+            | Event::CancelDictionaryPartStatus => Command::done(),
+            _ => return None,
+        })
+    }
+
+    fn open_dictionary_part(
+        &self,
+        selection: AnkiSelection,
+        index: u64,
+        model: &mut Model,
+    ) -> Command<Effect, Event> {
+        let root_surface = model
+            .dictionary_parents
+            .first()
+            .map(|frame| frame.lookup.query.surface.clone());
+        let Some((lookup, _)) = model.dictionary_word_mut(selection) else {
+            return Command::done();
         };
-        model.pending_storage = PendingStorage::DictionaryLookup(selection, query.clone());
-        Some(
-            render::render().and(
-                Command::request_from_shell(StorageOperation::LookupDictionary(query, context))
-                    .then_send(move |result| Event::DictionaryLookupFinished(selection, result)),
+        if lookup.loading || lookup.error.is_some() {
+            return Command::done();
+        }
+        let Some(part) = usize::try_from(index)
+            .ok()
+            .and_then(|index| lookup.parts.get(index))
+        else {
+            return Command::done();
+        };
+        let offset = lookup
+            .part
+            .as_ref()
+            .map_or(0, |part| i64::from(part.range.start));
+        let Ok(start) = (offset + i64::from(part.range.start)).try_into() else {
+            return Command::done();
+        };
+        let Ok(end) = (offset + i64::from(part.range.end)).try_into() else {
+            return Command::done();
+        };
+        let range = TextRange { start, end };
+        let root_surface = root_surface.unwrap_or_else(|| lookup.query.surface.clone());
+        if range.slice(&root_surface) != Ok(part.surface.as_str()) {
+            return Command::done();
+        }
+        let query = DictionaryQuery {
+            surface: part.surface.clone(),
+            dictionary_form: part.dictionary_form.clone(),
+        };
+        let Some(revision) = model.next_dictionary_revision(selection) else {
+            return Command::done();
+        };
+        let (lookup, candidates) = model
+            .dictionary_word_mut(selection)
+            .expect("validated word");
+        let parent = DictionaryFrame {
+            lookup: std::mem::replace(
+                lookup,
+                DictionaryLookup {
+                    query: query.clone(),
+                    parts: Vec::new(),
+                    part: Some(DictionaryPartSelection { range, row: None }),
+                    frame_id: revision,
+                    revision,
+                    loading: true,
+                    error: None,
+                },
             ),
+            candidates: std::mem::replace(
+                candidates,
+                DictionaryCandidates {
+                    surface: query.surface.clone(),
+                    dictionary_form: query.dictionary_form.clone(),
+                    words: Vec::new(),
+                    names: Vec::new(),
+                },
+            ),
+        };
+        model.dictionary_parents.push(parent);
+        let selection = model.apply_dictionary_revision(selection, revision);
+        self.dispatch_dictionary_lookup(
+            selection,
+            query,
+            DictionaryPartContext {
+                surface: root_surface,
+                range,
+            },
+            model,
+        )
+    }
+
+    fn back_dictionary_part(
+        &self,
+        selection: AnkiSelection,
+        model: &mut Model,
+    ) -> Command<Effect, Event> {
+        if model.dictionary_parents.is_empty()
+            || !model
+                .dictionary_word_mut(selection)
+                .is_some_and(|(lookup, _)| lookup.part.is_some())
+        {
+            return Command::done();
+        }
+        let Some(revision) = model.next_dictionary_revision(selection) else {
+            return Command::done();
+        };
+        let parent = model.dictionary_parents.pop().expect("validated parent");
+        let (lookup, candidates) = model
+            .dictionary_word_mut(selection)
+            .expect("validated word");
+        *lookup = parent.lookup;
+        lookup.revision = revision;
+        *candidates = parent.candidates;
+        model.apply_dictionary_revision(selection, revision);
+        render::render()
+    }
+
+    fn retry_dictionary_part(
+        &self,
+        selection: AnkiSelection,
+        model: &mut Model,
+    ) -> Command<Effect, Event> {
+        let Some(surface) = model
+            .dictionary_parents
+            .first()
+            .map(|frame| frame.lookup.query.surface.clone())
+        else {
+            return Command::done();
+        };
+        let Some((lookup, _)) = model.dictionary_word_mut(selection) else {
+            return Command::done();
+        };
+        let Some(part) = lookup.part.as_ref().filter(|_| lookup.error.is_some()) else {
+            return Command::done();
+        };
+        let context = DictionaryPartContext {
+            surface,
+            range: part.range,
+        };
+        let query = lookup.query.clone();
+        let Some(revision) = model.next_dictionary_revision(selection) else {
+            return Command::done();
+        };
+        let (lookup, _) = model
+            .dictionary_word_mut(selection)
+            .expect("validated word");
+        lookup.error = None;
+        lookup.loading = true;
+        lookup.revision = revision;
+        let selection = model.apply_dictionary_revision(selection, revision);
+        self.dispatch_dictionary_lookup(selection, query, context, model)
+    }
+
+    fn dispatch_dictionary_lookup(
+        &self,
+        selection: AnkiSelection,
+        query: DictionaryQuery,
+        context: DictionaryPartContext,
+        model: &mut Model,
+    ) -> Command<Effect, Event> {
+        model.pending_storage = PendingStorage::DictionaryLookup(selection, query.clone());
+        render::render().and(
+            Command::request_from_shell(StorageOperation::LookupDictionary(query, context))
+                .then_send(move |result| Event::DictionaryLookupFinished(selection, result)),
         )
     }
 
@@ -129,14 +332,140 @@ impl Yomoku {
             lookup.loading = false;
             match result {
                 StorageResult::DictionaryLoaded(found)
-                    if found.surface == query.surface
-                        && found.dictionary_form == query.dictionary_form =>
+                    if found.candidates.surface == query.surface
+                        && found.candidates.dictionary_form == query.dictionary_form
+                        && valid_parts(&query.surface, &found.parts)
+                        && found
+                            .row
+                            .as_ref()
+                            .is_none_or(|row| row.surface == query.surface) =>
                 {
-                    *candidates = found;
-                    lookup.error = None;
+                    lookup.parts = found.parts;
+                    lookup.part.as_mut().expect("loaded part").row = found.row;
+                    *candidates = found.candidates;
                 }
                 StorageResult::Failed(error) => lookup.error = Some(error),
                 _ => lookup.error = Some(DocumentError::InvalidDocument),
+            }
+        }
+        render::render()
+    }
+
+    fn set_dictionary_part_status(
+        &self,
+        selection: AnkiSelection,
+        status: VocabularyStatus,
+        occurred_at_unix_ms: i64,
+        model: &mut Model,
+    ) -> Command<Effect, Event> {
+        let Some((lookup, _)) = model.dictionary_word_mut(selection) else {
+            return Command::done();
+        };
+        let Some(part) = lookup
+            .part
+            .as_ref()
+            .filter(|_| !lookup.loading && lookup.error.is_none())
+        else {
+            return Command::done();
+        };
+        let current = part
+            .row
+            .as_ref()
+            .map_or(VocabularyStatus::New, |row| row.status);
+        if current == status || occurred_at_unix_ms < 0 {
+            return Command::done();
+        }
+        let Ok(surface) = Surface::new(&lookup.query.surface) else {
+            return Command::done();
+        };
+        model.dictionary_part_status = Some(PartStatus {
+            selection,
+            command: DictionaryPartStatusCommand {
+                surface,
+                expected_id: part.row.as_ref().map(|row| row.id),
+                status,
+                occurred_at_unix_ms,
+            },
+            error: None,
+        });
+        self.dispatch_dictionary_part_status(model)
+    }
+
+    fn dispatch_dictionary_part_status(&self, model: &mut Model) -> Command<Effect, Event> {
+        let write = model
+            .dictionary_part_status
+            .as_mut()
+            .expect("validated pending status");
+        let Some(attempt) = model.storage_sequence.checked_add(1) else {
+            write.error = Some(DocumentError::Unavailable);
+            return render::render();
+        };
+        write.error = None;
+        let command = write.command.clone();
+        model.storage_sequence = attempt;
+        model.pending_storage = PendingStorage::DictionaryPartStatus(attempt);
+        render::render().and(
+            Command::request_from_shell(StorageOperation::SetDictionaryPartStatus(command))
+                .then_send(move |result| Event::DictionaryPartStatusFinished(attempt, result)),
+        )
+    }
+
+    pub(super) fn finish_dictionary_part_status(
+        &self,
+        attempt: u64,
+        result: StorageResult,
+        model: &mut Model,
+    ) -> Command<Effect, Event> {
+        if !matches!(model.pending_storage, PendingStorage::DictionaryPartStatus(active) if active == attempt)
+        {
+            return Command::done();
+        }
+        model.pending_storage = PendingStorage::Idle;
+        let write = model
+            .dictionary_part_status
+            .as_mut()
+            .expect("pending status");
+        let (row, previous) = match result {
+            StorageResult::DictionaryPartStatusChanged { row, previous }
+                if row.surface == write.command.surface.as_str()
+                    && row.status == write.command.status
+                    && write.command.expected_id.is_none_or(|id| id == row.id) =>
+            {
+                (row, previous)
+            }
+            result => {
+                write.error = Some(match result {
+                    StorageResult::Failed(error) => error,
+                    _ => DocumentError::InvalidDocument,
+                });
+                return render::render();
+            }
+        };
+        let selection = write.selection;
+        model.dictionary_part_status = None;
+        if let Some((lookup, _)) = model.dictionary_word_mut(selection) {
+            lookup.part.as_mut().expect("saved part").row = Some(row.clone());
+        }
+        model.effective_reader.apply_surface_status(
+            &row.surface,
+            ReaderVocabulary {
+                id: row.id,
+                status: row.status,
+            },
+        );
+        model.invalidate_statistics();
+        model.invalidate_library_words();
+        let query = &model.vocabulary.query;
+        if row.surface.starts_with(&query.prefix) {
+            let matched_before = previous.is_some_and(|status| query.matches_status(status));
+            let matches_now = query.matches_status(row.status);
+            if matched_before != matches_now && model.vocabulary.matching_count.is_some() {
+                if model.vocabulary_visible() {
+                    return self.refresh_vocabulary_prefix(model);
+                }
+                model.invalidate_vocabulary();
+            } else if matches_now {
+                model.patch_vocabulary_status(row.id, row.status);
             }
         }
         render::render()

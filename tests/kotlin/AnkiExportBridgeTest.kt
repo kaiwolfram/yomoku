@@ -251,7 +251,11 @@ internal fun verifyAnkiExportBridge() {
                     val finalWord = checkNotNull(finished.effectiveReaderWord?.details)
                     check(
                         finalWord.copy(
-                            lookup = finalWord.lookup.copy(revision = before.lookup.revision)
+                            lookup =
+                                finalWord.lookup.copy(
+                                    frameId = before.lookup.frameId,
+                                    revision = before.lookup.revision,
+                                )
                         ) == before
                     )
                     check(

@@ -121,11 +121,14 @@ fun verifyTextBoundaries(directory: String) {
     check(details.token == effective.tokens[1])
     check(details.encountered == ULong.MAX_VALUE)
     check(details.seenEarlierOnPage)
-    check(details.lookup.revision == ULong.MAX_VALUE && details.lookup.active == 0UL)
-    check(details.lookup.parts.single().surface == "𠮷")
-    check(details.lookup.parts.single().dictionaryForm == "原形𠮷\u0000")
-    check(details.lookup.parts.single().range == TextRange(TextOffset(4), TextOffset(8)))
-    check(details.candidates.dictionaryForm == details.lookup.parts.single().dictionaryForm)
+    check(details.lookup.revision == ULong.MAX_VALUE)
+    check(details.lookup.frameId == ULong.MAX_VALUE - 1UL)
+    val part = checkNotNull(details.lookup.part)
+    check(details.lookup.query.surface == "𠮷")
+    check(details.lookup.query.dictionaryForm == "原形𠮷\u0000")
+    check(part.range == TextRange(TextOffset(4), TextOffset(8)))
+    check(part.row == null)
+    check(details.candidates.dictionaryForm == details.lookup.query.dictionaryForm)
     check(details.candidates.words.isEmpty() && details.candidates.names.isEmpty())
     check(!effectiveWord.busy && effectiveWord.error == null)
     check(effectiveWord.bincodeSerialize().contentEquals(effectiveWordBytes))
@@ -148,14 +151,18 @@ fun verifyTextBoundaries(directory: String) {
             }
             2 -> check(event is Event.RetryEffectiveReaderStatus)
             3 -> check(event is Event.CancelEffectiveReaderStatus)
-            4,
-            5 -> {
+            4 -> {
                 event as Event.ChooseDictionaryPart
                 check(
                     event.selection == AnkiSelection.Effective(effectiveSelection, ULong.MAX_VALUE)
                 )
-                check(event.part == if (index == 4) ULong.MAX_VALUE else null)
+                check(event.part == ULong.MAX_VALUE)
             }
+            5 ->
+                check(
+                    (event as Event.BackDictionaryPart).value ==
+                        AnkiSelection.Effective(effectiveSelection, ULong.MAX_VALUE)
+                )
             6 ->
                 check(
                     (event as Event.RetryDictionaryPart).value ==

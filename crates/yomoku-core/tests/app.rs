@@ -134,6 +134,7 @@ fn starts_in_library() {
                 busy: false,
                 error: None
             }),
+            dictionary_part_status: None,
             reader_typography: None,
             page_length: None,
             import_summary: None,

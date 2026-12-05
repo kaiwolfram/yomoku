@@ -2,7 +2,7 @@
 
 use super::AnkiNote;
 use crate::{
-    dictionary::{matching_readings, DictionaryCandidates, Translation},
+    dictionary::{matching_readings, DictionaryCandidates, DictionaryQuery, Translation},
     document::{ChapterText, InvalidTextValue, TextAnchor, TextOffset, TextRange},
     effective_session::{EffectiveReaderPage, EffectiveReaderSelection, EffectiveWordDetails},
     pagination::{is_sentence_end, is_sentence_tail},
@@ -64,15 +64,9 @@ impl AnkiNote {
         }
         let part = details
             .lookup
-            .active
-            .map(|index| {
-                details
-                    .lookup
-                    .parts
-                    .get(usize::try_from(index).map_err(|_| InvalidTextValue)?)
-                    .ok_or(InvalidTextValue)
-            })
-            .transpose()?;
+            .part
+            .as_ref()
+            .map(|part| (&details.lookup.query, part.range));
         if details.lookup.loading || details.lookup.error.is_some() {
             return Err(InvalidTextValue);
         }
@@ -102,13 +96,15 @@ fn prepare(
     dictionary_form: Option<&str>,
     candidates: &DictionaryCandidates,
     entry: Option<super::AnkiEntryKey>,
-    part: Option<&crate::dictionary::DictionaryPart>,
+    part: Option<(&DictionaryQuery, TextRange)>,
 ) -> Result<AnkiNote, InvalidTextValue> {
     page.slice(chapter)?;
     if target.slice(chapter)? != surface
-        || candidates.surface != part.map_or(surface, |part| part.surface.as_str())
+        || candidates.surface != part.map_or(surface, |(query, _)| query.surface.as_str())
         || candidates.dictionary_form.as_deref()
-            != part.map_or(dictionary_form, |part| part.dictionary_form.as_deref())
+            != part.map_or(dictionary_form, |(query, _)| {
+                query.dictionary_form.as_deref()
+            })
         || target.range.start >= page.range.end
         || target.range.end <= page.range.start
     {
@@ -134,7 +130,8 @@ fn prepare(
             content.form.clone(),
         )
     } else {
-        let (reading, meanings) = definitions(candidates, analyzer_reading)?;
+        let (reading, meanings) =
+            definitions(candidates, analyzer_reading.filter(|_| part.is_none()))?;
         (
             candidates.surface.clone(),
             reading,
@@ -142,17 +139,17 @@ fn prepare(
             candidates.surface.clone(),
         )
     };
-    let occurrence = if let Some(part) = part {
-        if part.range.slice(surface)? != part.surface
-            || (form != part.surface && Some(form.as_str()) != part.dictionary_form.as_deref())
+    let occurrence = if let Some((query, range)) = part {
+        if range.slice(surface)? != query.surface
+            || (form != query.surface && Some(form.as_str()) != query.dictionary_form.as_deref())
         {
             return Err(InvalidTextValue);
         }
         let origin = i64::from(target.range.start);
         TextAnchor {
             range: TextRange {
-                start: (origin + i64::from(part.range.start)).try_into()?,
-                end: (origin + i64::from(part.range.end)).try_into()?,
+                start: (origin + i64::from(range.start)).try_into()?,
+                end: (origin + i64::from(range.end)).try_into()?,
             },
             ..target
         }

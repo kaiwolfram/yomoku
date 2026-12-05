@@ -25,11 +25,18 @@ class DictionaryPartChoicesTest {
         val pending = mutableStateOf(false)
         val dark = mutableStateOf(false)
         val lookup = mutableStateOf(copyLookup())
-        val choices = mutableListOf<ULong?>()
+        val choices = mutableListOf<ULong>()
+        val expanded = mutableStateOf(false)
         compose.setContent {
             MaterialTheme(colorScheme = if (dark.value) darkColorScheme() else lightColorScheme()) {
                 Surface {
-                    DictionaryPartChoices(lookup.value, !pending.value, pending.value) {
+                    DictionaryPartChoices(
+                        lookup.value,
+                        !pending.value,
+                        expanded.value,
+                        { expanded.value = true },
+                        statusWritePending = pending.value,
+                    ) {
                         choices.add(it)
                     }
                 }
@@ -54,20 +61,17 @@ class DictionaryPartChoicesTest {
         }
         for (isDark in listOf(false, true)) {
             compose.runOnUiThread { dark.value = isDark }
-            assertStable(listOf("dictionary_whole", "dictionary_part_0", "dictionary_more_parts"))
+            assertStable(listOf("dictionary_part_0", "dictionary_more_parts"))
         }
         compose.onNodeWithTag("dictionary_more_parts").performClick()
         compose.onNodeWithTag("dictionary_part_1").assertExists()
-        compose.runOnUiThread { lookup.value = lookup.value.copy(active = 1UL) }
         for (isDark in listOf(false, true)) {
             compose.runOnUiThread { dark.value = isDark }
-            assertStable(listOf("dictionary_whole", "dictionary_part_0", "dictionary_part_1"))
-            compose.onNodeWithTag("dictionary_part_1").assertIsSelected()
+            assertStable(listOf("dictionary_part_0", "dictionary_part_1"))
             compose.onNodeWithTag("dictionary_more_parts").assertDoesNotExist()
         }
         val settled = compose.onNodeWithTag("dictionary_part_1").captureToImage().asAndroidBitmap()
         compose.runOnUiThread { lookup.value = lookup.value.copy(loading = true) }
-        compose.onNodeWithTag("dictionary_whole").assertIsNotEnabled()
         compose.onNodeWithTag("dictionary_part_1").assertIsNotEnabled()
         assertFalse(
             settled.sameAs(

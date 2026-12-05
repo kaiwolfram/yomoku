@@ -443,10 +443,13 @@ fn word_details(core: &Core<Yomoku>) -> StorageResult {
 }
 
 #[test]
-fn part_lookup_preserves_vocabulary_status_counts_and_results_through_status_changes() {
+fn part_status_retries_exact_spelling_and_keeps_parent_and_lookup_intact() {
     use yomoku_core::{
         anki::AnkiSelection,
-        dictionary::{DictionaryPart, DictionaryPartContext, DictionaryQuery},
+        dictionary::{
+            DictionaryCandidates, DictionaryPart, DictionaryPartContext, DictionaryPartDetails,
+            DictionaryQuery,
+        },
         document::TextRange,
         vocabulary::VocabularyWordStatusCommand,
     };
@@ -472,26 +475,26 @@ fn part_lookup_preserves_vocabulary_status_counts_and_results_through_status_cha
             &mut effects,
             StorageResult::VocabularyWordLoaded(details),
         );
-        let owner = AnkiSelection::Vocabulary(core.view().vocabulary.word.unwrap().selection);
+        let word = || core.view().vocabulary.word.unwrap();
+        let owner = || AnkiSelection::Vocabulary(word().selection);
         let mut effects = core.process_event(Event::ChooseDictionaryPart {
-            selection: owner,
-            part: Some(0),
+            selection: owner(),
+            part: 0,
         });
-        let query = DictionaryQuery {
-            surface: "猫".into(),
-            dictionary_form: None,
-        };
         assert_eq!(
             operation(&effects),
             Some(&StorageOperation::LookupDictionary(
-                query,
-                Some(DictionaryPartContext {
+                DictionaryQuery {
+                    surface: "猫".into(),
+                    dictionary_form: None
+                },
+                DictionaryPartContext {
                     surface: row.surface.clone(),
-                    range,
-                }),
+                    range
+                },
             ))
         );
-        let found = yomoku_core::dictionary::DictionaryCandidates {
+        let candidates = DictionaryCandidates {
             surface: "猫".into(),
             dictionary_form: None,
             words: vec![],
@@ -500,44 +503,72 @@ fn part_lookup_preserves_vocabulary_status_counts_and_results_through_status_cha
         resolve(
             &core,
             &mut effects,
-            StorageResult::DictionaryLoaded(found.clone()),
+            StorageResult::DictionaryLoaded(Box::new(DictionaryPartDetails {
+                candidates: candidates.clone(),
+                parts: vec![],
+                row: None,
+            })),
         );
-        let selected = core.view().vocabulary.word.unwrap();
+        let selected = word();
         assert_eq!(selected.row, row);
-        assert_eq!(selected.lookup.active, Some(0));
-        assert_ne!(AnkiSelection::Vocabulary(selected.selection), owner);
-        let command = VocabularyWordStatusCommand {
-            id: row.id,
+        assert!(selected.lookup.part.as_ref().unwrap().row.is_none());
+        assert!(core
+            .process_event(Event::SetVocabularyWordStatus(
+                VocabularyWordStatusCommand {
+                    id: row.id,
+                    status: VocabularyStatus::Known,
+                    occurred_at_unix_ms: 999,
+                }
+            ))
+            .is_empty());
+        let mut status = core.process_event(Event::SetDictionaryPartStatus {
+            selection: owner(),
             status: VocabularyStatus::Known,
             occurred_at_unix_ms: 999,
+        });
+        let operation_before = operation(&status).unwrap().clone();
+        let StorageOperation::SetDictionaryPartStatus(command) = &operation_before else {
+            panic!("expected part status write")
         };
-        let mut status = core.process_event(Event::SetVocabularyWordStatus(command.clone()));
+        assert_eq!(command.surface.as_str(), "猫");
+        assert_eq!(command.expected_id, None);
         resolve(
             &core,
             &mut status,
-            StorageResult::VocabularyWordStatusChanged(command),
-        );
-        let after = core.view().vocabulary.word.unwrap();
-        assert_eq!(after.lookup, selected.lookup);
-        assert_eq!(after.selection, selected.selection);
-        assert_eq!(after.candidates, Some(found));
-        assert_eq!(after.row.encountered_count, row.encountered_count);
-        assert_eq!(after.row.status, VocabularyStatus::Known);
-        let mut whole = core.process_event(Event::ChooseDictionaryPart {
-            selection: AnkiSelection::Vocabulary(after.selection),
-            part: None,
-        });
-        core.process_event(Event::DismissVocabularyWord);
-        resolve(
-            &core,
-            &mut whole,
             StorageResult::Failed(DocumentError::Unavailable),
         );
-        assert!(core.view().vocabulary.word.is_none());
-        let mut reopen = core.process_event(Event::OpenVocabularyWord(row.id));
-        let details = word_details(&core);
-        resolve(&core, &mut reopen, details);
-        assert_eq!(core.view().vocabulary.word.unwrap().lookup.active, None);
+        assert_eq!(word(), selected);
+        assert_eq!(
+            core.view().dictionary_part_status.unwrap().error,
+            Some(DocumentError::Unavailable)
+        );
+        let mut retry = core.process_event(Event::RetryDictionaryPartStatus);
+        assert_eq!(operation(&retry), Some(&operation_before));
+        let added = VocabularyRow {
+            id: 501.try_into().unwrap(),
+            surface: "猫".into(),
+            status: VocabularyStatus::Known,
+            registered_at_unix_ms: 999,
+            encountered_count: 0,
+            last_seen_unix_ms: None,
+        };
+        resolve(
+            &core,
+            &mut retry,
+            StorageResult::DictionaryPartStatusChanged {
+                row: added.clone(),
+                previous: None,
+            },
+        );
+        let after = word();
+        assert!(core.view().dictionary_part_status.is_none());
+        assert_eq!(after.row, row);
+        assert_eq!(after.selection, selected.selection);
+        assert_eq!(after.candidates, Some(candidates));
+        assert_eq!(after.lookup.part.unwrap().row, Some(added));
+        core.process_event(Event::BackDictionaryPart(owner()));
+        assert!(word().lookup.part.is_none());
+        assert_eq!(word().row, row);
     }
 }
 

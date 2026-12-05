@@ -11,6 +11,9 @@ pub(super) struct VocabularyWordRequest {
 
 impl Model {
     fn dismiss_vocabulary_word(&mut self) {
+        if self.vocabulary.word.is_some() {
+            self.dictionary_parents.clear();
+        }
         self.vocabulary.word = None;
         if let Some(request) = self.vocabulary_word_request_mut() {
             request.obsolete = true;
@@ -56,6 +59,7 @@ impl Yomoku {
                 if model.vocabulary_visible()
                     && !model.storage_busy()
                     && model.vocabulary.word.is_none()
+                    && model.dictionary_part_status.is_none()
                     && model.vocabulary.word_status.is_none() =>
             {
                 let Some(row) = model
@@ -109,6 +113,9 @@ impl Yomoku {
                     return Some(Command::done());
                 };
                 if word.row.id != command.id || command.occurred_at_unix_ms < 0 {
+                    return Some(Command::done());
+                }
+                if word.lookup.part.is_some() || model.dictionary_part_status.is_some() {
                     return Some(Command::done());
                 }
                 if word.row.status == command.status {

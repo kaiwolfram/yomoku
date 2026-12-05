@@ -1,7 +1,6 @@
 package app.yomoku
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,7 +59,11 @@ private fun EffectiveReaderWordContent(
     val base = view.readerAnalysis?.let { ReaderTokenKey(page.documentId, page.anchor, it) }
     val snapshot = view.effectiveReaderTokens?.takeIf { it.identity.base == base }
     val idle = !view.storageBusy && !view.completionSavePending
-    val canRead = idle && !word.busy && view.effectiveReaderStatus?.pending != true
+    val canRead =
+        idle &&
+            !word.busy &&
+            view.effectiveReaderStatus?.pending != true &&
+            view.dictionaryPartStatus == null
     var requested by remember(base, page.position, view.pageLength) { mutableStateOf(false) }
     LaunchedEffect(base, page.position, view.pageLength, snapshot, canRead, view.documentError) {
         if (snapshot != null) requested = true
@@ -172,51 +175,68 @@ private fun EffectiveReaderWordContent(
     )
     if (display != null) {
         val token = display.token
+        val lookup = details?.lookup
+        val part = lookup?.part
+        val ankiSelection = details?.let {
+            AnkiSelection.Effective(it.selection, it.lookup.revision)
+        }
         ReaderWordPanel(
-            ReaderWordHeader(token.surface, token.reading, token.dictionaryForm, token.vocabulary),
-            canRead,
+            surface = lookup?.query?.surface ?: token.surface,
+            status = if (part != null) lookup.partStatus else token.vocabulary?.status,
+            enabled = canRead,
             onClose = {
                 selected = null
                 dispatch(Event.DismissReaderWord)
             },
             onStatus = { status ->
-                token.vocabulary?.let {
+                if (part != null) {
                     dispatch(
-                        Event.SetEffectiveReaderStatus(
-                            display.selection,
-                            it.id,
+                        Event.SetDictionaryPartStatus(
+                            checkNotNull(ankiSelection),
                             status,
                             System.currentTimeMillis(),
                         )
                     )
-                }
-            },
-            copyText = details?.lookup?.copyText ?: token.surface,
-            choices = {
-                if (details != null) {
-                    DictionaryPartChoices(
-                        details.lookup,
-                        canRead,
-                        statusWritePending = view.effectiveReaderStatus?.pending == true,
-                    ) {
+                } else
+                    token.vocabulary?.let {
                         dispatch(
-                            Event.ChooseDictionaryPart(
-                                AnkiSelection.Effective(details.selection, details.lookup.revision),
-                                it,
+                            Event.SetEffectiveReaderStatus(
+                                display.selection,
+                                it.id,
+                                status,
+                                System.currentTimeMillis(),
                             )
                         )
+                    }
+            },
+            frameId = lookup?.frameId,
+            onBack =
+                if (part != null) {
+                    { dispatch(Event.BackDictionaryPart(checkNotNull(ankiSelection))) }
+                } else null,
+            choices = { expanded, expand ->
+                if (lookup != null) {
+                    DictionaryPartChoices(
+                        lookup,
+                        canRead,
+                        expanded,
+                        expand,
+                        statusWritePending =
+                            view.effectiveReaderStatus?.pending == true ||
+                                view.dictionaryPartStatus != null,
+                    ) {
+                        dispatch(Event.ChooseDictionaryPart(checkNotNull(ankiSelection), it))
                     }
                 }
             },
         ) {
             if (details != null && !details.lookup.loading && details.lookup.error == null) {
-                val ankiSelection =
-                    AnkiSelection.Effective(details.selection, details.lookup.revision)
                 ReaderDictionary(
-                    details.encountered,
+                    if (part != null) part.row?.encounteredCount ?: 0UL else details.encountered,
                     details.candidates,
-                    lastSeenUnixMs = details.lastSeenUnixMs,
-                    seenEarlierOnPage = details.seenEarlierOnPage,
+                    lastSeenUnixMs =
+                        if (part != null) part.row?.lastSeenUnixMs else details.lastSeenUnixMs,
+                    seenEarlierOnPage = part == null && details.seenEarlierOnPage,
                     action = { entry ->
                         AnkiEntryAction(
                             view.ankiEntries.find {
@@ -241,12 +261,8 @@ private fun EffectiveReaderWordContent(
                     word.error != null || details?.lookup?.error != null,
                     canRead,
                 ) {
-                    if (details != null)
-                        dispatch(
-                            Event.RetryDictionaryPart(
-                                AnkiSelection.Effective(details.selection, details.lookup.revision)
-                            )
-                        )
+                    if (part != null)
+                        dispatch(Event.RetryDictionaryPart(checkNotNull(ankiSelection)))
                     else dispatch(Event.LoadEffectiveReaderWord(display.selection))
                 }
             }
@@ -264,47 +280,15 @@ private fun EffectiveReaderPendingActions(
     idle: Boolean,
     dispatch: (Event) -> Unit,
 ) {
+    DictionaryPartStatusRetry(view, dispatch)
     val status = view.effectiveReaderStatus
     if (status?.pending == true && !status.busy) {
-        EffectiveReaderRetry(
-            "status",
-            R.string.word_status_pending_failed,
+        WordStatusRetry(
+            "effective_status",
             idle,
             Event.RetryEffectiveReaderStatus,
             Event.CancelEffectiveReaderStatus,
             dispatch,
         )
-    }
-}
-
-@Composable
-private fun EffectiveReaderRetry(
-    tag: String,
-    message: Int,
-    enabled: Boolean,
-    retry: Event,
-    cancel: Event,
-    dispatch: (Event) -> Unit,
-) {
-    Text(stringResource(message), Modifier.testTag("effective_${tag}_error"))
-    Row {
-        TextButton(
-            onClick = {
-                dispatch(retry)
-            },
-            enabled = enabled,
-            modifier = Modifier.testTag("effective_${tag}_retry"),
-        ) {
-            Text(stringResource(R.string.retry))
-        }
-        TextButton(
-            onClick = {
-                dispatch(cancel)
-            },
-            enabled = enabled,
-            modifier = Modifier.testTag("effective_${tag}_cancel"),
-        ) {
-            Text(stringResource(R.string.cancel))
-        }
     }
 }

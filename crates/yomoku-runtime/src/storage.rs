@@ -9,6 +9,7 @@ use std::{
 
 use crux_core::middleware::{EffectMiddleware, EffectResolver};
 use yomoku_core::{
+    dictionary::{DictionaryCandidates, DictionaryPart, DictionaryPartDetails},
     document::{DocumentId, PasteText},
     feedback::{FeedbackResult, PublishFeedback},
     reader_images::ReaderImageAsset,
@@ -299,14 +300,37 @@ fn execute(
     );
     let result = match operation {
         StorageOperation::LookupDictionary(query, context) => {
-            let result = word_dictionary(dictionary, word_loader)?
-                .lookup(&query.surface, query.dictionary_form.as_deref());
-            let mut candidates = result.map_err(|_| {
-                *dictionary = None;
-                DocumentError::Unavailable
-            })?;
-            imports.rank_dictionary_candidates(&mut candidates, context.as_ref());
-            Ok(StorageResult::DictionaryLoaded(candidates))
+            if context.range.slice(&context.surface) != Ok(query.surface.as_str()) {
+                return Err(DocumentError::InvalidDocument);
+            }
+            let surface = yomoku_core::vocabulary::Surface::new(&query.surface)
+                .map_err(|_| DocumentError::InvalidDocument)?;
+            let row = storage
+                .vocabulary_row_for_surface(&surface)
+                .map_err(map_error)?;
+            let (_, components) = imports.vocabulary_forms(&query.surface)?;
+            let (parts, mut candidates) = lookup_word_and_parts(
+                dictionary,
+                word_loader,
+                &query.surface,
+                query.dictionary_form.as_deref(),
+                components,
+            )?;
+            imports.rank_dictionary_candidates(&mut candidates, Some(&context));
+            Ok(StorageResult::DictionaryLoaded(Box::new(
+                DictionaryPartDetails {
+                    candidates,
+                    parts,
+                    row,
+                },
+            )))
+        }
+        StorageOperation::SetDictionaryPartStatus(command) => {
+            let (row, previous) = storage
+                .set_dictionary_part_status(&command)
+                .map_err(map_error)?
+                .ok_or(DocumentError::NotFound)?;
+            Ok(StorageResult::DictionaryPartStatusChanged { row, previous })
         }
         StorageOperation::LoadVocabulary { query, offset } => storage
             .vocabulary_page(&query, offset)
@@ -318,18 +342,13 @@ fn execute(
                 .map_err(map_error)?
                 .ok_or(DocumentError::NotFound)?;
             let (base, components) = imports.vocabulary_forms(&row.surface)?;
-            let dictionary_ref = word_dictionary(dictionary, word_loader)?;
-            let (parts, mut candidates) = dictionary_ref
-                .parts(&row.surface, components)
-                .and_then(|parts| {
-                    dictionary_ref
-                        .lookup(&row.surface, base.as_deref())
-                        .map(|candidates| (parts, candidates))
-                })
-                .map_err(|_| {
-                    *dictionary = None;
-                    DocumentError::Unavailable
-                })?;
+            let (parts, mut candidates) = lookup_word_and_parts(
+                dictionary,
+                word_loader,
+                &row.surface,
+                base.as_deref(),
+                components,
+            )?;
             imports.rank_dictionary_candidates(&mut candidates, None);
             Ok(StorageResult::VocabularyWordLoaded(Box::new(
                 yomoku_core::vocabulary::VocabularyWordDetails {
@@ -479,6 +498,27 @@ pub(crate) fn map_error(error: StorageError) -> DocumentError {
         | StorageError::InvalidFeedbackIdentity
         | StorageError::UnrecognizedDatabase => DocumentError::IncompatibleDatabase,
     }
+}
+
+fn lookup_word_and_parts(
+    dictionary: &mut Option<Dictionary>,
+    loader: &mut WordDictionaryLoader,
+    surface: &str,
+    base: Option<&str>,
+    components: Vec<DictionaryPart>,
+) -> Result<(Vec<DictionaryPart>, DictionaryCandidates), DocumentError> {
+    let active = word_dictionary(dictionary, loader)?;
+    active
+        .parts(surface, components)
+        .and_then(|parts| {
+            active
+                .lookup(surface, base)
+                .map(|candidates| (parts, candidates))
+        })
+        .map_err(|_| {
+            *dictionary = None;
+            DocumentError::Unavailable
+        })
 }
 
 fn word_dictionary<'a>(

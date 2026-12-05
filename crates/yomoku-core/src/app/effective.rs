@@ -32,6 +32,9 @@ impl Model {
     }
 
     pub(super) fn invalidate_effective_page(&mut self) {
+        if self.vocabulary.word.is_none() {
+            self.dictionary_parents.clear();
+        }
         self.effective_reader.invalidate();
     }
 
@@ -87,11 +90,13 @@ impl Yomoku {
             Event::LoadEffectiveReaderWord(selection) => {
                 if !model.can_start_effective_selection(*selection)
                     || model.effective_mutation_pending()
+                    || model.dictionary_part_status.is_some()
                 {
                     return Some(Command::done());
                 }
                 let request = model.effective_reader.begin_word_load(*selection);
                 Some(request.map_or_else(Command::done, |request| {
+                    model.dictionary_parents.clear();
                     model.reader_word_marker = Some(request.anchor());
                     self.dispatch_effective(EffectiveReaderRequest::Word(request), model)
                 }))
@@ -103,7 +108,10 @@ impl Yomoku {
                 status,
                 occurred_at_unix_ms,
             } => {
-                if !model.can_start_effective_selection(*selection) {
+                if !model.can_start_effective_selection(*selection)
+                    || !model.dictionary_parents.is_empty()
+                    || model.dictionary_part_status.is_some()
+                {
                     return Some(Command::done());
                 }
                 let request = model.effective_reader.begin_status_change(
@@ -155,6 +163,7 @@ impl Yomoku {
                     model.document_error = Some(DocumentError::InvalidDocument);
                     return Some(render::render());
                 };
+                model.dictionary_parents.clear();
                 Some(self.dispatch_effective(EffectiveReaderRequest::Tokens(request), model))
             }
             Event::CompleteEffectiveReaderPage {

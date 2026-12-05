@@ -9,42 +9,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.yomoku.shared.DictionaryLookup
+import app.yomoku.shared.VocabularyStatus
 
 @Composable
 internal fun DictionaryPartChoices(
     lookup: DictionaryLookup,
     enabled: Boolean,
+    expanded: Boolean,
+    onExpand: () -> Unit,
     statusWritePending: Boolean = false,
-    onChoose: (ULong?) -> Unit,
+    onChoose: (ULong) -> Unit,
 ) {
     if (lookup.parts.isEmpty()) return
-    var expanded by remember(lookup.whole) { mutableStateOf(false) }
     val canChoose = enabled && !lookup.loading
     val preserveAppearance = statusWritePending && !lookup.loading
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DictionaryPartChip(
-            selected = lookup.active == null,
-            onClick = { if (lookup.active != null) onChoose(null) },
-            enabled = canChoose,
-            preserveAppearance = preserveAppearance,
-            label = stringResource(R.string.word_whole),
-            tag = "dictionary_whole",
-        )
         for ((index, part) in lookup.parts.withIndex()) {
-            if (expanded || part.primary || lookup.active == index.toULong()) {
+            if (expanded || part.primary) {
                 DictionaryPartChip(
-                    selected = lookup.active == index.toULong(),
-                    onClick = { if (lookup.active != index.toULong()) onChoose(index.toULong()) },
+                    onClick = { onChoose(index.toULong()) },
                     enabled = canChoose,
                     preserveAppearance = preserveAppearance,
                     label = part.surface,
@@ -54,7 +43,7 @@ internal fun DictionaryPartChoices(
         }
         if (!expanded && lookup.parts.any { !it.primary }) {
             TextButton(
-                onClick = { expanded = true },
+                onClick = onExpand,
                 enabled = canChoose,
                 colors =
                     ButtonDefaults.textButtonColors().let { colors ->
@@ -72,7 +61,6 @@ internal fun DictionaryPartChoices(
 
 @Composable
 private fun DictionaryPartChip(
-    selected: Boolean,
     onClick: () -> Unit,
     enabled: Boolean,
     preserveAppearance: Boolean,
@@ -81,7 +69,7 @@ private fun DictionaryPartChip(
 ) {
     // Keep disabled semantics and input guards while status writes retain settled lookup controls.
     FilterChip(
-        selected = selected,
+        selected = false,
         onClick = onClick,
         enabled = enabled,
         label = { Text(label) },
@@ -89,17 +77,18 @@ private fun DictionaryPartChip(
         colors =
             FilterChipDefaults.filterChipColors(
                 disabledLabelColor =
-                    if (preserveAppearance) {
-                        if (selected) MaterialTheme.colorScheme.onSecondaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    } else Color.Unspecified,
-                disabledSelectedContainerColor =
-                    if (preserveAppearance) MaterialTheme.colorScheme.secondaryContainer
-                    else Color.Unspecified,
+                    if (preserveAppearance) MaterialTheme.colorScheme.onSurfaceVariant
+                    else Color.Unspecified
             ),
-        border = FilterChipDefaults.filterChipBorder(enabled || preserveAppearance, selected),
+        border =
+            FilterChipDefaults.filterChipBorder(enabled || preserveAppearance, selected = false),
     )
 }
 
-internal val DictionaryLookup.copyText: String
-    get() = active?.let { parts[it.toInt()].surface } ?: whole.surface
+internal val DictionaryLookup.partStatus: VocabularyStatus?
+    get() =
+        part
+            ?.takeIf { !loading && error == null }
+            ?.let {
+                it.row?.status ?: VocabularyStatus.NEW
+            }

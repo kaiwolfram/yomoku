@@ -51,9 +51,10 @@ class DictionaryPartsTest {
             val current =
                 if (vocabulary) it.vocabulary.word!!.lookup
                 else it.effectiveReaderWord!!.details!!.lookup
-            !current.loading && current.active == index.toULong()
+            !current.loading && current.error == null && current.query.surface == surface
         }
-        compose.onNodeWithTag("dictionary_part_$index").assertIsSelected()
+        compose.onNodeWithTag("word_surface").assertTextEquals(surface)
+        compose.onNodeWithTag("word_sheet_back").assertContentDescriptionEquals("Back")
     }
 
     private fun addEntry() {
@@ -73,30 +74,21 @@ class DictionaryPartsTest {
         fun candidates() =
             if (vocabulary) core.view.vocabulary.word!!.candidates
             else core.view.effectiveReaderWord!!.details!!.candidates
-        fun pending() =
-            if (vocabulary) core.view.vocabulary.wordStatus != null
-            else core.view.effectiveReaderStatus?.pending == true
+        fun pending() = core.view.dictionaryPartStatus != null
         val selected = lookup()
         val definitions = candidates()
         val reads = queries.get()
-        val retryTag = if (vocabulary) "vocabulary_word_status_retry" else "effective_status_retry"
-        val expandedPart = selected.parts.indexOfFirst { !it.primary }
+        val child = selected.parts.indexOfFirst { it.primary }
         fun assertRetained() {
-            assertEquals(selected, lookup())
+            assertEquals(selected.copy(part = lookup().part), lookup())
             assertEquals(definitions, candidates())
             assertEquals(reads, queries.get())
-            compose.onNodeWithTag("dictionary_part_${selected.active}").assertIsSelected()
-            compose.onNodeWithTag("dictionary_part_$expandedPart").assertExists()
-            compose.onNodeWithTag("dictionary_more_parts").assertDoesNotExist()
+            compose.onNodeWithTag("word_surface").assertTextEquals(selected.query.surface)
             compose.onNodeWithTag("word_lookup_error").assertDoesNotExist()
             if (pending()) {
-                compose.onNodeWithTag("dictionary_whole").assertIsNotEnabled().performClick()
-                compose
-                    .onNodeWithTag("dictionary_part_${selected.active}")
-                    .assertIsNotEnabled()
-                    .performClick()
-                compose.onNodeWithTag("word_status_FAMILIAR").assertIsNotEnabled().performClick()
-                assertEquals(selected, lookup())
+                compose.onNodeWithTag("word_sheet_back").assertIsEnabled()
+                if (child >= 0) compose.onNodeWithTag("dictionary_part_$child").assertIsNotEnabled()
+                compose.onNodeWithTag("word_status_FAMILIAR").assertIsNotEnabled()
             }
         }
         val lock =
@@ -151,13 +143,10 @@ class DictionaryPartsTest {
             )
             try {
                 click("word_status_KNOWN")
-                await {
-                    if (vocabulary) it.vocabulary.wordStatusError != null
-                    else it.effectiveReaderStatus?.error != null
-                }
+                await { it.dictionaryPartStatus?.error != null }
                 assertRetained()
                 sql.execSQL("DROP TRIGGER fail_parts_status")
-                click(retryTag)
+                click("dictionary_part_status_retry")
                 await { !pending() }
                 compose.onNodeWithTag("word_status_KNOWN").assertIsSelected()
                 assertRetained()
@@ -168,7 +157,7 @@ class DictionaryPartsTest {
     }
 
     @Test
-    fun readerAndVocabularyReplaceDefinitionsKeepOriginalStatusAndExportSelectedOccurrences() {
+    fun readerAndVocabularyDrillDownSaveExactPartsAndRestoreParents() {
         val directory =
             File(instrumentation.targetContext.noBackupFilesDir, "parts-${System.nanoTime()}")
                 .apply { mkdirs() }
@@ -201,7 +190,7 @@ class DictionaryPartsTest {
             send(Event.SetAnkiDefaultDeck(7))
             await { it.ankiSetup == AnkiSetupPhase.Ready }
             send(Event.CloseSettings)
-            send(Event.CreatePaste("ふくろう便。"))
+            send(Event.CreatePaste("国家公務員。"))
             await { it.documents.size == 1 }
             val id = core.view.documents.single().documentId
             send(Event.OpenReader(id))
@@ -210,7 +199,7 @@ class DictionaryPartsTest {
                 YomokuTheme { YomokuApp(core.view, core.sessionKey, core::dispatch) }
             }
             await { it.effectiveReaderTokens != null }
-            val token = core.view.effectiveReaderTokens!!.tokens.single { it.surface == "ふくろう便" }
+            val token = core.view.effectiveReaderTokens!!.tokens.single { it.surface == "国家公務員" }
             fun tapWord() {
                 val text =
                     compose
@@ -230,72 +219,82 @@ class DictionaryPartsTest {
                 await { it.effectiveReaderWord?.details != null }
             }
             tapWord()
-            compose.onNodeWithTag("word_surface").assertTextEquals("ふくろう便")
-            compose.onNodeWithTag("word_no_match").assertExists()
-            val before = core.view.effectiveReaderWord!!.details!!
-            assertEquals(
-                listOf("ふくろう", "便"),
-                before.lookup.parts.filter { it.primary }.map { it.surface },
-            )
-            val shorter = before.lookup.parts.indexOfFirst { !it.primary }
+            compose.onNodeWithTag("word_surface").assertTextEquals("国家公務員")
+            compose.onNodeWithTag("word_sheet_back").assertDoesNotExist()
+            val root = core.view.effectiveReaderWord!!.details!!
+            val shorter = root.lookup.parts.indexOfFirst { !it.primary }
             assertTrue(shorter >= 0)
             compose.onNodeWithTag("dictionary_part_$shorter").assertDoesNotExist()
             click("dictionary_more_parts")
             compose.onNodeWithTag("dictionary_part_$shorter").assertExists()
-            choose("ふくろう")
-            compose.onNodeWithTag("word_no_match").assertDoesNotExist()
-            assertTrue(
-                core.view.effectiveReaderWord!!.details!!.candidates.words.all { candidate ->
-                    candidate.forms.all { it.form == "ふくろう" }
-                }
-            )
-            choose("便")
+
+            choose("公務員")
+            compose.onNodeWithTag("word_status_NEW").assertIsSelected()
+            compose.onNodeWithTag("word_encountered").assertTextEquals("Seen 0 times")
+            assertCopiedWord(compose, compose.activity, "公務員")
+            choose("公務")
+            androidx.test.espresso.Espresso.pressBack()
+            compose.onNodeWithTag("word_surface").assertTextEquals("公務員")
+            assertNull(core.view.effectiveReaderWord!!.details!!.lookup.part!!.row)
+            click("word_sheet_back")
+            compose.onNodeWithTag("word_surface").assertTextEquals("国家公務員")
+            compose.onNodeWithTag("dictionary_part_$shorter").assertExists()
+            compose.onNodeWithTag("dictionary_more_parts").assertDoesNotExist()
+
+            choose("公務員")
             await {
                 it.ankiEntries.isNotEmpty() &&
                     it.ankiEntries.all { entry -> entry.phase != AnkiEntryPhase.Checking }
             }
-            val selected = core.view.effectiveReaderWord!!.details!!
-            val reads = queries.get()
             checkStatusWrites(database, vocabulary = false)
-            assertEquals(selected.lookup, core.view.effectiveReaderWord!!.details!!.lookup)
-            assertEquals(reads, queries.get())
-            assertEquals(before.encountered, core.view.effectiveReaderWord!!.details!!.encountered)
+            assertEquals(
+                root.token.vocabulary,
+                core.view.effectiveReaderWord!!.details!!.token.vocabulary,
+            )
             addEntry()
             assertEquals(
-                listOf("ふくろう<strong class=\"yomoku-target\">便</strong>。"),
+                listOf("国家<strong class=\"yomoku-target\">公務員</strong>。"),
                 sentences.toList(),
             )
-            click("dictionary_whole")
-            await { it.effectiveReaderWord!!.details!!.lookup.active == null }
-            compose.onNodeWithTag("word_no_match").assertExists()
-            send(Event.DismissReaderWord)
-            compose.waitForIdle()
-            tapWord()
-            assertNull(core.view.effectiveReaderWord!!.details!!.lookup.active)
-            send(Event.DismissReaderWord)
+            click("word_sheet_back")
+            compose.onNodeWithTag("word_status_NEW").assertIsSelected()
+            androidx.test.espresso.Espresso.pressBack()
+            compose.onNodeWithTag("word_surface").assertDoesNotExist()
+
             send(Event.CloseDocument)
             await { it.reader == null }
             send(Event.SelectDestination(Destination.VOCABULARY))
-            await { it.vocabulary.matchingCount != null }
-            val row = core.view.vocabulary.rows.single { it.surface == "ふくろう便" }
+            await { it.vocabulary.matchingCount == 2UL }
+            val row = core.view.vocabulary.rows.single { it.surface == "国家公務員" }
             click("vocabulary_row_${row.id.value}")
             await { it.vocabulary.word?.candidates != null }
-            compose.onNodeWithTag("word_no_match").assertExists()
-            choose("ふくろう", vocabulary = true)
+            choose("公務員", vocabulary = true)
+            compose.onNodeWithTag("word_status_KNOWN").assertIsSelected()
             assertEquals(row, core.view.vocabulary.word!!.row)
             addEntry()
             assertEquals("", sentences.last())
-            click("dictionary_more_parts")
-            checkStatusWrites(database, vocabulary = true)
-            click("dictionary_whole")
-            await { it.vocabulary.word!!.lookup.active == null }
-            compose.onNodeWithTag("word_no_match").assertExists()
+            choose("公務", vocabulary = true)
+            assertCopiedWord(compose, compose.activity, "公務")
+            compose.onNodeWithTag("word_status_NEW").assertIsSelected()
+            click("word_status_FAMILIAR")
+            await { it.vocabulary.matchingCount == 3UL }
+            compose.onNodeWithTag("word_status_FAMILIAR").assertIsSelected()
+            click("word_sheet_back")
+            compose.onNodeWithTag("word_surface").assertTextEquals("公務員")
+            androidx.test.espresso.Espresso.pressBack()
+            compose.onNodeWithTag("word_surface").assertTextEquals("国家公務員")
+            compose.onNodeWithTag("word_status_NEW").assertIsSelected()
+
             SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READONLY).use { sql
                 ->
-                sql.rawQuery("SELECT surface FROM vocabulary", null).use { rows ->
-                    assertEquals(1, rows.count)
-                    assertTrue(rows.moveToFirst())
-                    assertEquals("ふくろう便", rows.getString(0))
+                sql.rawQuery("SELECT surface, status FROM vocabulary", null).use { rows ->
+                    val saved = buildMap {
+                        while (rows.moveToNext()) put(rows.getString(0), rows.getString(1))
+                    }
+                    assertEquals(
+                        mapOf("国家公務員" to "new", "公務員" to "known", "公務" to "familiar"),
+                        saved,
+                    )
                 }
                 sql.rawQuery("SELECT COUNT(*) FROM reading_occurrences", null).use { rows ->
                     assertTrue(rows.moveToFirst())

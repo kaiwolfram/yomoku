@@ -1,7 +1,8 @@
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use yomoku_core::{
+    dictionary::DictionaryPartStatusCommand,
     document::VocabularyId,
-    vocabulary::{Surface, VocabularyEntry, VocabularyStatus},
+    vocabulary::{Surface, VocabularyEntry, VocabularyRow, VocabularyStatus},
 };
 
 use crate::{Storage, StorageError};
@@ -49,6 +50,53 @@ impl Storage {
         let entry = set_vocabulary_status_in(&transaction, id, status, occurred_at_unix_ms)?;
         transaction.commit()?;
         Ok(entry)
+    }
+
+    pub fn set_dictionary_part_status(
+        &mut self,
+        command: &DictionaryPartStatusCommand,
+    ) -> Result<Option<(VocabularyRow, Option<VocabularyStatus>)>, StorageError> {
+        validate_timestamp(command.occurred_at_unix_ms)?;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let existing = read_entry_by_surface(&transaction, &command.surface)?;
+        if command
+            .expected_id
+            .is_some_and(|id| existing.as_ref().is_none_or(|entry| entry.id != id))
+        {
+            return Ok(None);
+        }
+        let previous = existing.as_ref().map(|entry| entry.status);
+        let id = match existing {
+            Some(entry) => entry.id,
+            None if command.status == VocabularyStatus::New => return Ok(None),
+            None => {
+                register_vocabulary_in(
+                    &transaction,
+                    [&command.surface],
+                    command.occurred_at_unix_ms,
+                )?;
+                read_entry_by_surface(&transaction, &command.surface)?
+                    .ok_or(StorageError::InvalidVocabulary)?
+                    .id
+            }
+        };
+        set_vocabulary_status_in(
+            &transaction,
+            id,
+            command.status,
+            command.occurred_at_unix_ms,
+        )?
+        .ok_or(StorageError::InvalidVocabulary)?;
+        let row = crate::vocabulary_browser::vocabulary_row_where(
+            &transaction,
+            "v.id = ?",
+            i64::from(id),
+        )?
+        .ok_or(StorageError::InvalidVocabulary)?;
+        transaction.commit()?;
+        Ok(Some((row, previous)))
     }
 
     /// Historical-data helper, intentionally absent from app events and FFI.

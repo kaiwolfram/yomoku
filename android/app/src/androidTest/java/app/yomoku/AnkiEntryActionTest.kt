@@ -192,15 +192,11 @@ class AnkiEntryActionTest {
         compose.setContent {
             YomokuTheme {
                 ReaderWordPanel(
-                    ReaderWordHeader(
-                        "食べた",
-                        "タベタ",
-                        "食べる",
-                        ReaderVocabulary(VocabularyId(5), status.value),
-                    ),
-                    true,
-                    {},
-                    {
+                    surface = "食べた",
+                    status = status.value,
+                    enabled = true,
+                    onClose = {},
+                    onStatus = {
                         events.add(it)
                         status.value = it
                     },

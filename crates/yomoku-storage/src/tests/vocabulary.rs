@@ -383,3 +383,71 @@ fn vocabulary_deletion_cascades_only_its_history_and_reregistration_gets_fresh_i
     );
     assert_eq!(counts(&storage), (2, 2));
 }
+
+#[test]
+fn part_registration_and_manual_status_are_atomic_and_idempotent() {
+    use yomoku_core::dictionary::DictionaryPartStatusCommand;
+
+    let database = TestDatabase::new();
+    let mut storage = Storage::open(database.path()).unwrap();
+    let compound = surface("国家公務員");
+    storage
+        .register_vocabulary(std::slice::from_ref(&compound), 10)
+        .unwrap();
+    let original = storage.vocabulary_entry(&compound).unwrap().unwrap();
+    let command = DictionaryPartStatusCommand {
+        surface: surface("公務"),
+        expected_id: None,
+        status: VocabularyStatus::Learning,
+        occurred_at_unix_ms: 20,
+    };
+    assert!(storage
+        .vocabulary_row_for_surface(&command.surface)
+        .unwrap()
+        .is_none());
+    storage
+        .connection
+        .execute_batch(
+            "CREATE TRIGGER fail_manual BEFORE INSERT ON vocabulary_status_events
+         WHEN NEW.cause = 'manual' BEGIN SELECT RAISE(ABORT, 'test write failure'); END;",
+        )
+        .unwrap();
+    assert!(storage.set_dictionary_part_status(&command).is_err());
+    assert_eq!(counts(&storage), (1, 1));
+    storage
+        .connection
+        .execute_batch("DROP TRIGGER fail_manual")
+        .unwrap();
+
+    let (row, previous) = storage
+        .set_dictionary_part_status(&command)
+        .unwrap()
+        .unwrap();
+    assert_eq!(previous, None);
+    assert_eq!(row.status, VocabularyStatus::Learning);
+    assert_eq!(row.encountered_count, 0);
+    assert_eq!(
+        events(&storage, row.id),
+        [
+            (None, "new".into(), "registration".into(), 20),
+            (Some("new".into()), "learning".into(), "manual".into(), 20),
+        ]
+    );
+    assert_eq!(
+        storage.vocabulary_entry(&compound).unwrap(),
+        Some(original.clone())
+    );
+    assert_eq!(
+        storage.set_dictionary_part_status(&command).unwrap(),
+        Some((row.clone(), Some(VocabularyStatus::Learning)))
+    );
+    let stale = DictionaryPartStatusCommand {
+        expected_id: Some(original.id),
+        ..command
+    };
+    assert!(storage
+        .set_dictionary_part_status(&stale)
+        .unwrap()
+        .is_none());
+    assert_eq!(counts(&storage), (2, 3));
+}

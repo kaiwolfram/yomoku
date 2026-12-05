@@ -1334,9 +1334,7 @@ mod tests {
         let token = page.tokens[0].clone();
         let chapter = &model.reader_document.as_ref().unwrap().chapters[0];
         let start = chapter.text.find('𠮷').unwrap();
-        let part = crate::dictionary::DictionaryPart {
-            surface: "𠮷".into(),
-            dictionary_form: None,
+        let part = crate::dictionary::DictionaryPartSelection {
             range: crate::document::TextRange {
                 start: (start as i64 - i64::from(token.anchor.range.start))
                     .try_into()
@@ -1345,12 +1343,15 @@ mod tests {
                     .try_into()
                     .unwrap(),
             },
-            primary: true,
+            row: None,
         };
         let details = crate::effective_session::EffectiveWordDetails {
             lookup: crate::dictionary::DictionaryLookup {
-                parts: vec![part],
-                active: Some(0),
+                query: crate::dictionary::DictionaryQuery {
+                    surface: "𠮷".into(),
+                    dictionary_form: None,
+                },
+                part: Some(part),
                 ..Default::default()
             },
             selection: crate::effective_session::EffectiveReaderSelection {
@@ -1388,7 +1389,7 @@ mod tests {
             "猫と<strong class=\"yomoku-target\">𠮷</strong>と猫。"
         );
         let mut bad = details;
-        bad.lookup.parts.clear();
+        bad.lookup.query.surface = "猫".into();
         assert!(AnkiNote::from_effective_entry(
             chapter,
             page,

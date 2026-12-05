@@ -1,13 +1,6 @@
 package app.yomoku
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import app.yomoku.shared.*
 
 @Composable
@@ -18,7 +11,7 @@ internal fun VocabularyWordSheet(
 ) {
     val state = view.vocabulary
     val word = state.word
-    val enabled = !view.storageBusy && state.wordStatus == null
+    val enabled = !view.storageBusy && state.wordStatus == null && view.dictionaryPartStatus == null
     val selection = word?.selection?.let { AnkiSelection.Vocabulary(it) }
     ObserveReaderAnkiEntries(
         selection,
@@ -27,28 +20,35 @@ internal fun VocabularyWordSheet(
         dispatch,
     )
     if (word == null) return
+    val lookup = word.lookup
+    val part = lookup.part
     ReaderWordPanel(
-        ReaderWordHeader(
-            word.row.surface,
-            null,
-            null,
-            ReaderVocabulary(word.row.id, word.row.status),
-        ),
-        enabled,
+        surface = if (part != null) lookup.query.surface else word.row.surface,
+        status = if (part != null) lookup.partStatus else word.row.status,
+        enabled = enabled,
         onClose = { dispatch(Event.DismissVocabularyWord) },
         onStatus = {
+            val now = System.currentTimeMillis()
             dispatch(
-                Event.SetVocabularyWordStatus(
-                    VocabularyWordStatusCommand(word.row.id, it, System.currentTimeMillis())
-                )
+                if (part != null) {
+                    Event.SetDictionaryPartStatus(checkNotNull(selection), it, now)
+                } else {
+                    Event.SetVocabularyWordStatus(VocabularyWordStatusCommand(word.row.id, it, now))
+                }
             )
         },
-        copyText = word.lookup.copyText,
-        choices = {
+        frameId = lookup.frameId.takeIf { word.candidates != null },
+        onBack =
+            if (part != null) {
+                { dispatch(Event.BackDictionaryPart(checkNotNull(selection))) }
+            } else null,
+        choices = { expanded, expand ->
             DictionaryPartChoices(
-                word.lookup,
+                lookup,
                 enabled,
-                statusWritePending = state.wordStatus != null,
+                expanded,
+                expand,
+                statusWritePending = state.wordStatus != null || view.dictionaryPartStatus != null,
             ) {
                 dispatch(Event.ChooseDictionaryPart(checkNotNull(selection), it))
             }
@@ -57,9 +57,10 @@ internal fun VocabularyWordSheet(
         val candidates = word.candidates
         if (candidates != null && !word.lookup.loading && word.lookup.error == null)
             ReaderDictionary(
-                word.row.encounteredCount,
+                if (part != null) part.row?.encounteredCount ?: 0UL else word.row.encounteredCount,
                 candidates,
-                lastSeenUnixMs = word.row.lastSeenUnixMs,
+                lastSeenUnixMs =
+                    if (part != null) part.row?.lastSeenUnixMs else word.row.lastSeenUnixMs,
                 action = { key ->
                     AnkiEntryAction(
                         view.ankiEntries.find { it.selection == selection && it.key == key },
@@ -77,37 +78,22 @@ internal fun VocabularyWordSheet(
             )
         else
             ReaderWordLookupState(word.error != null || word.lookup.error != null, enabled) {
-                if (candidates != null) dispatch(Event.RetryDictionaryPart(checkNotNull(selection)))
+                if (part != null) dispatch(Event.RetryDictionaryPart(checkNotNull(selection)))
                 else dispatch(Event.RetryVocabularyWord)
             }
         VocabularyWordStatusRetry(view, dispatch)
+        DictionaryPartStatusRetry(view, dispatch)
     }
 }
 
 @Composable
 internal fun VocabularyWordStatusRetry(view: ViewModel, dispatch: (Event) -> Unit) {
-    val state = view.vocabulary
-    if (state.wordStatusError == null) return
-    Column {
-        Text(
-            stringResource(R.string.word_status_pending_failed),
-            Modifier.testTag("vocabulary_word_status_error"),
-        )
-        Row {
-            TextButton(
-                onClick = { dispatch(Event.RetryVocabularyWordStatus) },
-                enabled = !view.storageBusy,
-                modifier = Modifier.testTag("vocabulary_word_status_retry"),
-            ) {
-                Text(stringResource(R.string.retry))
-            }
-            TextButton(
-                onClick = { dispatch(Event.CancelVocabularyWordStatus) },
-                enabled = !view.storageBusy,
-                modifier = Modifier.testTag("vocabulary_word_status_cancel"),
-            ) {
-                Text(stringResource(R.string.cancel))
-            }
-        }
-    }
+    if (view.vocabulary.wordStatusError == null) return
+    WordStatusRetry(
+        "vocabulary_word_status",
+        !view.storageBusy,
+        Event.RetryVocabularyWordStatus,
+        Event.CancelVocabularyWordStatus,
+        dispatch,
+    )
 }

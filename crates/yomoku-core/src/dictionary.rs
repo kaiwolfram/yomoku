@@ -31,54 +31,59 @@ pub struct DictionaryPartContext {
     pub range: TextRange,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
+pub struct DictionaryPartSelection {
+    /// Byte range within the original word, even on a nested sheet.
+    pub range: TextRange,
+    pub row: Option<crate::vocabulary::VocabularyRow>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 pub struct DictionaryLookup {
-    pub whole: DictionaryQuery,
+    pub query: DictionaryQuery,
     pub parts: Vec<DictionaryPart>,
-    pub active: Option<u64>,
+    pub part: Option<DictionaryPartSelection>,
+    /// Stable while this sheet remains on the stack, including retries.
+    pub frame_id: u64,
     pub revision: u64,
     pub loading: bool,
     pub error: Option<crate::storage::DocumentError>,
 }
 
 impl DictionaryLookup {
-    pub fn query(
-        &self,
-        choice: Option<u64>,
-    ) -> Option<(DictionaryQuery, Option<DictionaryPartContext>)> {
-        match choice {
-            None => Some((self.whole.clone(), None)),
-            Some(index) => self.parts.get(usize::try_from(index).ok()?).map(|part| {
-                (
-                    DictionaryQuery {
-                        surface: part.surface.clone(),
-                        dictionary_form: part.dictionary_form.clone(),
-                    },
-                    Some(DictionaryPartContext {
-                        surface: self.whole.surface.clone(),
-                        range: part.range,
-                    }),
-                )
-            }),
-        }
-    }
-
     pub fn new(
         candidates: &DictionaryCandidates,
         parts: Vec<DictionaryPart>,
         revision: u64,
     ) -> Self {
         Self {
-            whole: DictionaryQuery {
+            query: DictionaryQuery {
                 surface: candidates.surface.clone(),
                 dictionary_form: candidates.dictionary_form.clone(),
             },
             parts,
+            frame_id: revision,
             revision,
             ..Self::default()
         }
     }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct DictionaryPartDetails {
+    pub candidates: DictionaryCandidates,
+    pub parts: Vec<DictionaryPart>,
+    pub row: Option<crate::vocabulary::VocabularyRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DictionaryPartStatusCommand {
+    pub surface: crate::vocabulary::Surface,
+    pub expected_id: Option<crate::document::VocabularyId>,
+    pub status: crate::vocabulary::VocabularyStatus,
+    pub occurred_at_unix_ms: i64,
 }
 
 /// Check worker-supplied offsets before exposing choices or exporting an occurrence.

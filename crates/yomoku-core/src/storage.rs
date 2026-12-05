@@ -57,7 +57,13 @@ pub enum StorageOperation {
     LookupDictionary(
         crate::dictionary::DictionaryQuery,
         #[cfg_attr(feature = "facet_typegen", facet(opaque))]
-        Option<crate::dictionary::DictionaryPartContext>,
+        crate::dictionary::DictionaryPartContext,
+    ),
+    #[serde(skip)]
+    #[cfg_attr(feature = "facet_typegen", facet(skip))]
+    SetDictionaryPartStatus(
+        #[cfg_attr(feature = "facet_typegen", facet(opaque))]
+        crate::dictionary::DictionaryPartStatusCommand,
     ),
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
@@ -165,7 +171,16 @@ pub enum StorageResult {
     VocabularyWordLoaded(Box<crate::vocabulary::VocabularyWordDetails>),
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
-    DictionaryLoaded(crate::dictionary::DictionaryCandidates),
+    DictionaryLoaded(
+        #[cfg_attr(feature = "facet_typegen", facet(opaque))]
+        Box<crate::dictionary::DictionaryPartDetails>,
+    ),
+    #[serde(skip)]
+    #[cfg_attr(feature = "facet_typegen", facet(skip))]
+    DictionaryPartStatusChanged {
+        row: crate::vocabulary::VocabularyRow,
+        previous: Option<crate::vocabulary::VocabularyStatus>,
+    },
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
     VocabularyWordStatusChanged(crate::vocabulary::VocabularyWordStatusCommand),

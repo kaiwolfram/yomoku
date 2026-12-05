@@ -80,26 +80,60 @@ internal fun verifyEffectiveReaderBridge() {
                         .effectiveReaderWord
                         ?.details
                 )
-            check(chosen.lookup.active == index && chosen.lookup.revision > word.lookup.revision)
+            check(chosen.lookup.part?.row == null && chosen.lookup.revision > word.lookup.revision)
             check(chosen.token == word.token && chosen.encountered == word.encountered)
             check(chosen.candidates.words.flatMap { it.forms }.all { it.form == "公務員" })
             check(chosen.candidates.words.isNotEmpty())
+            fun owner(details: EffectiveWordDetails) =
+                AnkiSelection.Effective(selection, details.lookup.revision)
+            val nested =
+                dispatch(
+                        bridge,
+                        Event.ChooseDictionaryPart(
+                            owner(chosen),
+                            chosen.lookup.parts.indexOfFirst { it.surface == "公務" }.toULong(),
+                        ),
+                    )
+                    .effectiveReaderWord!!
+                    .details!!
+            check(nested.lookup.query.surface == "公務")
+            check(nested.lookup.part!!.range == TextRange(TextOffset(6), TextOffset(12)))
+            val saved =
+                dispatch(
+                        bridge,
+                        Event.SetDictionaryPartStatus(
+                            owner(nested),
+                            VocabularyStatus.LEARNING,
+                            123,
+                        ),
+                    )
+                    .effectiveReaderWord!!
+                    .details!!
+            val added = checkNotNull(saved.lookup.part!!.row)
+            check(added.surface == "公務" && added.status == VocabularyStatus.LEARNING)
+            check(added.encounteredCount == 0UL && added.registeredAtUnixMs == 123L)
+            check(saved.lookup.revision == nested.lookup.revision)
+            val parent =
+                dispatch(bridge, Event.BackDictionaryPart(owner(saved)), count = 0)
+                    .effectiveReaderWord!!
+                    .details!!
+            check(parent.lookup.query.surface == "公務員" && parent.lookup.part!!.row == null)
             val restored =
-                checkNotNull(
-                    dispatch(
-                            bridge,
-                            Event.ChooseDictionaryPart(
-                                AnkiSelection.Effective(selection, chosen.lookup.revision),
-                                null,
-                            ),
-                        )
-                        .effectiveReaderWord
-                        ?.details
-                )
-            check(restored.lookup.active == null && restored.candidates == word.candidates)
+                dispatch(bridge, Event.BackDictionaryPart(owner(parent)), count = 0)
+                    .effectiveReaderWord!!
+                    .details!!
+            check(restored.lookup.part == null && restored.candidates == word.candidates)
+            check(restored.token.vocabulary == word.token.vocabulary)
+
+            dispatch(bridge, Event.DismissReaderWord, count = 0)
+            dispatch(bridge, Event.CloseDocument, count = 0)
+            dispatch(bridge, Event.SelectDestination(Destination.VOCABULARY), count = 0)
+            val vocabulary = dispatch(bridge, Event.LoadVocabulary).vocabulary
+            check(vocabulary.rows.map { it.surface }.toSet() == setOf("国家公務員", "公務"))
+            check(vocabulary.rows.single { it.surface == "公務" } == added)
         }
         println(
-            "PASS: Mode C JNI whole-word lookup, selectable parts, exact identity and whole-word restoration"
+            "PASS: Mode C JNI nested dictionary sheets, exact part registration and parent restoration"
         )
     } finally {
         directory.deleteRecursively()

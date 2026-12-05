@@ -516,6 +516,7 @@ class VocabularyScreenTest {
                                 DictionaryLookup(
                                     DictionaryQuery(row.surface, null),
                                     emptyList(),
+                                    frameId = 1UL,
                                     revision = 1UL,
                                     loading = false,
                                 ),
@@ -571,7 +572,7 @@ class VocabularyScreenTest {
         assertEquals(before, events.size)
         compose.onNodeWithTag("dictionary_part_0").performClick()
         assertTrue(events.last() is Event.ChooseDictionaryPart)
-        setLookup(copyLookup().copy(active = 0UL))
+        setLookup(copyPart(0))
         assertCopiedWord(compose, compose.activity, "𠮷")
         val settledEvents = events.toList()
         for (busy in listOf(true, false, true)) {
@@ -591,7 +592,7 @@ class VocabularyScreenTest {
                             ),
                     )
             }
-            compose.onNodeWithTag("dictionary_part_0").assertIsSelected().assertIsNotEnabled()
+            compose.onNodeWithTag("word_status_NEW").assertIsSelected().assertIsNotEnabled()
             assertCopiedWord(compose, compose.activity, "𠮷")
             assertEquals(settledEvents, events)
         }
@@ -603,14 +604,14 @@ class VocabularyScreenTest {
                         frame.value.vocabulary.copy(wordStatus = null, wordStatusError = null),
                 )
         }
-        setLookup(copyLookup().copy(active = 1UL, error = DocumentError.UNAVAILABLE))
+        setLookup(copyPart(1).copy(error = DocumentError.UNAVAILABLE))
         compose.onNodeWithTag("word_lookup_error").assertExists()
         assertCopiedWord(compose, compose.activity, "か\u3099")
-        setLookup(copyLookup().copy(active = 1UL, loading = true))
+        setLookup(copyPart(1).copy(loading = true))
         assertCopiedWord(compose, compose.activity, "か\u3099")
-        setLookup(copyLookup().copy(active = 1UL))
-        compose.onNodeWithTag("dictionary_whole").performClick()
-        assertNull((events.last() as Event.ChooseDictionaryPart).part)
+        setLookup(copyPart(1))
+        compose.onNodeWithTag("word_sheet_back").performClick()
+        assertTrue(events.last() is Event.BackDictionaryPart)
         setLookup(copyLookup())
         assertCopiedWord(compose, compose.activity, row.surface)
     }
@@ -629,6 +630,7 @@ class VocabularyScreenTest {
                                 DictionaryLookup(
                                     DictionaryQuery(row.surface),
                                     emptyList(),
+                                    frameId = 1UL,
                                     revision = 1UL,
                                     loading = false,
                                 ),
@@ -656,6 +658,7 @@ class VocabularyScreenTest {
                                     DictionaryLookup(
                                         DictionaryQuery(row.surface),
                                         emptyList(),
+                                        frameId = 1UL,
                                         revision = 1UL,
                                         loading = false,
                                     ),

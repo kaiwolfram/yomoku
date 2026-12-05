@@ -4,6 +4,7 @@ use super::{EffectiveReaderSelection, EffectiveReaderSession, EffectiveSelection
 use crate::{
     document::VocabularyId,
     effective_storage::{EffectiveStorageOperation as Operation, EffectiveStorageResult as Output},
+    reader::ReaderVocabulary,
     storage::DocumentError,
     vocabulary::VocabularyStatus,
 };
@@ -145,22 +146,32 @@ impl EffectiveReaderSession {
                 self.status.error = None;
                 // Apply live status/deletion to all repeated spellings and the
                 // selected-word details only while this exact page is retained.
-                if let Some(page) = self
-                    .current
-                    .as_mut()
-                    .filter(|page| page.view.identity == selection.page)
+                if self
+                    .page()
+                    .is_some_and(|page| page.identity == selection.page)
                 {
-                    for token in &mut page.view.tokens {
-                        if token.surface == request.surface {
-                            token.vocabulary = entry;
-                        }
-                    }
-                    self.observe_word_status(selection.page, &request.surface, entry);
+                    self.patch_surface_status(&request.surface, entry);
                 }
             }
             Err(error) => self.status.error = Some(error),
         }
         true
+    }
+
+    pub fn apply_surface_status(&mut self, surface: &str, vocabulary: ReaderVocabulary) {
+        self.patch_surface_status(surface, Some(vocabulary));
+    }
+
+    fn patch_surface_status(&mut self, surface: &str, vocabulary: Option<ReaderVocabulary>) {
+        if let Some(page) = self.current.as_mut() {
+            for token in &mut page.view.tokens {
+                if token.surface == surface {
+                    token.vocabulary = vocabulary;
+                }
+            }
+            let identity = page.view.identity;
+            self.observe_word_status(identity, surface, vocabulary);
+        }
     }
 
     fn start_status_request(&mut self, request: EffectiveStatusRequest) -> EffectiveStatusRequest {

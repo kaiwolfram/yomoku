@@ -137,6 +137,7 @@ class EffectiveReaderWordsTest {
                                         DictionaryLookup(
                                             DictionaryQuery(token.surface, token.dictionaryForm),
                                             emptyList(),
+                                            frameId = 1UL,
                                             revision = 1UL,
                                             loading = false,
                                         ),
@@ -461,7 +462,11 @@ class EffectiveReaderWordsTest {
                                 details =
                                     word.details!!.copy(
                                         lookup =
-                                            lookup.copy(whole = lookup.whole.copy(surface = whole))
+                                            if (lookup.part == null)
+                                                lookup.copy(
+                                                    query = lookup.query.copy(surface = whole)
+                                                )
+                                            else lookup
                                     )
                             )
                     )
@@ -473,7 +478,7 @@ class EffectiveReaderWordsTest {
         assertEquals(before, events.size)
         click("dictionary_part_0")
         assertTrue(events.last() is Event.ChooseDictionaryPart)
-        setLookup(copyLookup().copy(active = 0UL))
+        setLookup(copyPart(0))
         assertCopiedWord(compose, compose.activity, "𠮷")
         val settledEvents = events.toList()
         for (busy in listOf(true, false, true)) {
@@ -484,7 +489,7 @@ class EffectiveReaderWordsTest {
                         effectiveReaderStatus = EffectiveStatusState(true, busy),
                     )
             }
-            compose.onNodeWithTag("dictionary_part_0").assertIsSelected().assertIsNotEnabled()
+            compose.onNodeWithTag("word_status_NEW").assertIsSelected().assertIsNotEnabled()
             assertCopiedWord(compose, compose.activity, "𠮷")
             assertEquals(settledEvents, events)
         }
@@ -495,14 +500,14 @@ class EffectiveReaderWordsTest {
                     effectiveReaderStatus = EffectiveStatusState(false, false),
                 )
         }
-        setLookup(copyLookup().copy(active = 1UL, error = DocumentError.UNAVAILABLE))
+        setLookup(copyPart(1).copy(error = DocumentError.UNAVAILABLE))
         compose.onNodeWithTag("word_lookup_error").assertExists()
         assertCopiedWord(compose, compose.activity, "か\u3099")
-        setLookup(copyLookup().copy(active = 1UL, loading = true))
+        setLookup(copyPart(1).copy(loading = true))
         assertCopiedWord(compose, compose.activity, "か\u3099")
-        setLookup(copyLookup().copy(active = 1UL))
-        click("dictionary_whole")
-        assertNull((events.last() as Event.ChooseDictionaryPart).part)
+        setLookup(copyPart(1))
+        click("word_sheet_back")
+        assertTrue(events.last() is Event.BackDictionaryPart)
         setLookup(copyLookup())
         assertCopiedWord(compose, compose.activity, whole)
     }

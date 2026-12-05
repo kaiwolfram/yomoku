@@ -18,6 +18,7 @@ pub(super) enum PendingStorage {
         crate::anki::AnkiSelection,
         crate::dictionary::DictionaryQuery,
     ),
+    DictionaryPartStatus(u64),
 }
 
 pub(super) enum DocumentRequest {

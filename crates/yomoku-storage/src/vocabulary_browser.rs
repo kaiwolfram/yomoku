@@ -1,6 +1,6 @@
 //! Indexed literal surface matching, without reading content or analyzer data.
 
-use rusqlite::{params_from_iter, types::Value, OptionalExtension};
+use rusqlite::{params_from_iter, types::Value, Connection, OptionalExtension};
 use yomoku_core::{
     document::VocabularyId,
     vocabulary::{Surface, VocabularyPage, VocabularyQuery, VocabularyRow, VocabularyStatus},
@@ -17,14 +17,14 @@ pub(super) use page_sql::page_sql;
 impl Storage {
     /// Live status and lifetime counts for one saved identity, without source content.
     pub fn vocabulary_row(&self, id: VocabularyId) -> Result<Option<VocabularyRow>, StorageError> {
-        self.connection
-            .query_row(
-                &page_sql(yomoku_core::vocabulary::VocabularySort::Newest, "v.id = ?"),
-                (i64::from(id), 0_i64),
-                |row| Ok(decode_row(row)),
-            )
-            .optional()?
-            .transpose()
+        vocabulary_row_where(&self.connection, "v.id = ?", i64::from(id))
+    }
+
+    pub fn vocabulary_row_for_surface(
+        &self,
+        surface: &Surface,
+    ) -> Result<Option<VocabularyRow>, StorageError> {
+        vocabulary_row_where(&self.connection, "v.surface = ?", surface.as_str())
     }
 
     /// Read 100 matching entries and the full matching count in one snapshot.
@@ -64,6 +64,21 @@ impl Storage {
         transaction.commit()?;
         Ok(result)
     }
+}
+
+pub(crate) fn vocabulary_row_where(
+    connection: &Connection,
+    predicate: &str,
+    value: impl rusqlite::ToSql,
+) -> Result<Option<VocabularyRow>, StorageError> {
+    connection
+        .query_row(
+            &page_sql(yomoku_core::vocabulary::VocabularySort::Newest, predicate),
+            (value, 0_i64),
+            |row| Ok(decode_row(row)),
+        )
+        .optional()?
+        .transpose()
 }
 
 pub(super) fn matching(query: &VocabularyQuery) -> (String, Vec<Value>) {

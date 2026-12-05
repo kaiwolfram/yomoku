@@ -2,19 +2,22 @@ package app.yomoku
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,17 +27,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -57,9 +66,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import app.yomoku.shared.Event
 import app.yomoku.shared.ReaderTextSpan
 import app.yomoku.shared.ReaderTextStyle
-import app.yomoku.shared.ReaderVocabulary
+import app.yomoku.shared.ViewModel
 import app.yomoku.shared.VocabularyStatus
 
 internal fun vocabularyBackground(status: VocabularyStatus?, dark: Boolean): Color =
@@ -200,12 +210,14 @@ internal fun readerAnnotatedSpans(
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun ReaderWordPanel(
-    token: ReaderWordHeader,
+    surface: String,
+    status: VocabularyStatus?,
     enabled: Boolean,
     onClose: () -> Unit,
     onStatus: (VocabularyStatus) -> Unit,
-    copyText: String = token.surface,
-    choices: @Composable () -> Unit = {},
+    frameId: ULong? = null,
+    onBack: (() -> Unit)? = null,
+    choices: @Composable (Boolean, () -> Unit) -> Unit = { _, _ -> },
     details: @Composable () -> Unit,
 ) {
     val windowSize = LocalWindowInfo.current.containerSize
@@ -213,18 +225,39 @@ internal fun ReaderWordPanel(
     val wide = with(LocalDensity.current) { windowSize.width.toDp() >= 600.dp }
     val context = LocalContext.current
     val copyLabel = stringResource(R.string.word_copy)
+    val close by rememberUpdatedState(onClose)
+    // The popup's platform Back callback can outlive the currently visible frame.
+    val back by rememberUpdatedState(onBack ?: onClose)
+    val frames = remember { mutableMapOf<ULong, WordPanelFrame>() }
+    val frame =
+        if (frameId == null) remember { WordPanelFrame() }
+        else frames.getOrPut(frameId) { WordPanelFrame() }
+    SideEffect {
+        if (frameId != null) frames.keys.removeAll { it > frameId }
+    }
     val content: @Composable () -> Unit = {
         Column(
             Modifier.heightIn(max = windowHeight * 0.75f)
                 .fillMaxWidth()
                 .testTag("reader_word_panel")
                 .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(frame.scroll),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(48.dp).testTag("word_sheet_back"),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_arrow_back),
+                            contentDescription = stringResource(R.string.back),
+                        )
+                    }
+                }
                 Text(
-                    token.surface,
+                    surface,
                     style =
                         MaterialTheme.typography.headlineSmall.copy(
                             platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -240,7 +273,7 @@ internal fun ReaderWordPanel(
                     onClick = {
                         context
                             .getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText(copyLabel, copyText))
+                            .setPrimaryClip(ClipData.newPlainText(copyLabel, surface))
                     },
                     modifier = Modifier.size(48.dp).testTag("word_copy"),
                 ) {
@@ -251,20 +284,20 @@ internal fun ReaderWordPanel(
                     )
                 }
             }
-            choices()
+            choices(frame.expanded) { frame.expanded = true }
             Row(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(50))
                     .selectableGroup()
                     .testTag("word_status_pill")
             ) {
-                for (status in VocabularyStatus.entries) {
-                    val selected = token.vocabulary?.status == status
+                for (choice in VocabularyStatus.entries) {
+                    val selected = status == choice
                     val dark = isSystemInDarkTheme()
                     val tint =
-                        if (status == VocabularyStatus.KNOWN) {
+                        if (choice == VocabularyStatus.KNOWN) {
                             Color(if (dark) 0xFF316747 else 0xFFBCE8C9)
-                        } else vocabularyBackground(status, dark)
+                        } else vocabularyBackground(choice, dark)
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier =
@@ -276,7 +309,7 @@ internal fun ReaderWordPanel(
                                         Modifier.border(
                                             2.dp,
                                             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                                            when (status) {
+                                            when (choice) {
                                                 VocabularyStatus.NEW ->
                                                     RoundedCornerShape(
                                                         topStartPercent = 50,
@@ -294,16 +327,16 @@ internal fun ReaderWordPanel(
                                 )
                                 .selectable(
                                     selected = selected,
-                                    enabled = enabled && token.vocabulary != null,
+                                    enabled = enabled && status != null,
                                     role = Role.RadioButton,
                                 ) {
-                                    if (selected) onClose() else onStatus(status)
+                                    if (selected) onClose() else onStatus(choice)
                                 }
-                                .testTag("word_status_$status")
+                                .testTag("word_status_$choice")
                                 .padding(horizontal = 2.dp, vertical = 12.dp),
                     ) {
                         Text(
-                            stringResource(status.labelResource()),
+                            stringResource(choice.labelResource()),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                             textAlign = TextAlign.Center,
@@ -318,40 +351,48 @@ internal fun ReaderWordPanel(
     if (wide) {
         Popup(
             alignment = Alignment.TopEnd,
-            onDismissRequest = onClose,
-            properties = PopupProperties(focusable = true),
+            onDismissRequest = { back() },
+            properties = PopupProperties(focusable = true, dismissOnClickOutside = false),
         ) {
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                tonalElevation = 6.dp,
-                shadowElevation = 6.dp,
-                modifier =
-                    Modifier.widthIn(max = 360.dp)
-                        .fillMaxWidth()
-                        .heightIn(max = windowHeight * 0.85f)
-                        .padding(16.dp)
-                        .testTag("word_side_panel"),
-            ) {
-                content()
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.matchParentSize().pointerInput(Unit) {
+                        detectTapGestures { close() }
+                    }
+                )
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    tonalElevation = 6.dp,
+                    shadowElevation = 6.dp,
+                    modifier =
+                        Modifier.align(Alignment.TopEnd)
+                            .widthIn(max = 360.dp)
+                            .fillMaxWidth()
+                            .heightIn(max = windowHeight * 0.85f)
+                            .padding(16.dp)
+                            .testTag("word_side_panel"),
+                ) {
+                    content()
+                }
             }
         }
     } else {
         ModalBottomSheet(
             onDismissRequest = onClose,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            properties = ModalBottomSheetProperties(shouldDismissOnBackPress = onBack == null),
             modifier = Modifier.testTag("word_bottom_sheet"),
         ) {
+            BackHandler(enabled = onBack != null) { onBack?.invoke() }
             content()
         }
     }
 }
 
-internal data class ReaderWordHeader(
-    val surface: String,
-    val reading: String?,
-    val dictionaryForm: String?,
-    val vocabulary: ReaderVocabulary?,
-)
+private class WordPanelFrame {
+    val scroll = ScrollState(0)
+    var expanded by mutableStateOf(false)
+}
 
 @Composable
 internal fun ReaderWordLookupState(
@@ -372,6 +413,50 @@ internal fun ReaderWordLookupState(
         }
     } else {
         Text(stringResource(R.string.word_lookup_loading))
+    }
+}
+
+@Composable
+internal fun DictionaryPartStatusRetry(view: ViewModel, dispatch: (Event) -> Unit) {
+    if (view.dictionaryPartStatus?.error == null) return
+    WordStatusRetry(
+        "dictionary_part_status",
+        !view.storageBusy,
+        Event.RetryDictionaryPartStatus,
+        Event.CancelDictionaryPartStatus,
+        dispatch,
+    )
+}
+
+@Composable
+internal fun WordStatusRetry(
+    tag: String,
+    enabled: Boolean,
+    retry: Event,
+    cancel: Event,
+    dispatch: (Event) -> Unit,
+) {
+    Column {
+        Text(
+            stringResource(R.string.word_status_pending_failed),
+            Modifier.testTag("${tag}_error"),
+        )
+        Row {
+            TextButton(
+                onClick = { dispatch(retry) },
+                enabled = enabled,
+                modifier = Modifier.testTag("${tag}_retry"),
+            ) {
+                Text(stringResource(R.string.retry))
+            }
+            TextButton(
+                onClick = { dispatch(cancel) },
+                enabled = enabled,
+                modifier = Modifier.testTag("${tag}_cancel"),
+            ) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
     }
 }
 

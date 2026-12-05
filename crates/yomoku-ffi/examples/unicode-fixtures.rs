@@ -215,20 +215,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         selection: Some(effective_selection),
         details: Some(EffectiveWordDetails {
             lookup: yomoku_core::dictionary::DictionaryLookup {
-                whole: yomoku_core::dictionary::DictionaryQuery {
-                    surface: image_text.into(),
-                    dictionary_form: None,
-                },
-                parts: vec![yomoku_core::dictionary::DictionaryPart {
+                query: yomoku_core::dictionary::DictionaryQuery {
                     surface: "𠮷".into(),
                     dictionary_form: Some("原形𠮷\0".into()),
+                },
+                parts: vec![],
+                part: Some(yomoku_core::dictionary::DictionaryPartSelection {
                     range: TextRange {
                         start: 4.try_into()?,
                         end: 8.try_into()?,
                     },
-                    primary: true,
-                }],
-                active: Some(0),
+                    row: None,
+                }),
+                frame_id: u64::MAX - 1,
                 revision: u64::MAX,
                 loading: false,
                 error: None,
@@ -283,15 +282,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                 selection: effective_selection,
                 lookup_revision: u64::MAX,
             },
-            part: Some(u64::MAX),
+            part: u64::MAX,
         },
-        AppEvent::ChooseDictionaryPart {
-            selection: yomoku_core::anki::AnkiSelection::Effective {
-                selection: effective_selection,
-                lookup_revision: u64::MAX,
-            },
-            part: None,
-        },
+        AppEvent::BackDictionaryPart(yomoku_core::anki::AnkiSelection::Effective {
+            selection: effective_selection,
+            lookup_revision: u64::MAX,
+        }),
         AppEvent::RetryDictionaryPart(yomoku_core::anki::AnkiSelection::Vocabulary(
             yomoku_core::anki::VocabularyAnkiSelection {
                 vocabulary_id: i64::MAX.try_into()?,
