@@ -66,7 +66,7 @@ internal fun verifyEffectiveReaderBridge() {
             val forms = word.candidates.words.flatMap { it.forms }.map { it.form }.toSet()
             check(forms == setOf("国家公務員"))
             check(word.lookup.parts.map { it.surface }.containsAll(listOf("国家", "公務員", "公務", "員")))
-            check(word.encountered == 2UL)
+            check(word.encountered == 0UL && !word.seenEarlierOnPage)
             val index = word.lookup.parts.indexOfFirst { it.surface == "公務員" }.toULong()
             val chosen =
                 checkNotNull(

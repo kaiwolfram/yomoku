@@ -120,6 +120,7 @@ fun verifyTextBoundaries(directory: String) {
     check(details.selection == effectiveSelection)
     check(details.token == effective.tokens[1])
     check(details.encountered == ULong.MAX_VALUE)
+    check(details.seenEarlierOnPage)
     check(details.lookup.revision == ULong.MAX_VALUE && details.lookup.active == 0UL)
     check(details.lookup.parts.single().surface == "𠮷")
     check(details.lookup.parts.single().dictionaryForm == "原形𠮷\u0000")

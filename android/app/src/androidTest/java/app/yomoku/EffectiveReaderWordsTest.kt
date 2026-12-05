@@ -144,6 +144,7 @@ class EffectiveReaderWordsTest {
                                         token,
                                         ULong.MAX_VALUE,
                                         null,
+                                        false,
                                         DictionaryCandidates(
                                             token.surface,
                                             token.dictionaryForm,

@@ -69,7 +69,8 @@ internal fun verifyReaderWordBridge() {
                     loaded.effectiveReaderWord.selection == selection &&
                         loaded.effectiveReaderWord.error == null
                 )
-                check(word.token == token && word.encountered == 2UL && word.lastSeenUnixMs == null)
+                check(word.token == token && word.encountered == 1UL && word.seenEarlierOnPage)
+                check(word.lastSeenUnixMs == null)
                 check(word.candidates.words.isNotEmpty() && word.candidates.names.isNotEmpty())
                 check(
                     word.candidates.words.all {
@@ -93,7 +94,7 @@ internal fun verifyReaderWordBridge() {
                 val cached = database.readBytes()
                 repeat(3) {
                     val repeated = dispatch(bridge, Event.LoadEffectiveReaderWord(selection))
-                    check(repeated.effectiveReaderWord?.details?.encountered == 2UL)
+                    check(repeated.effectiveReaderWord?.details?.encountered == 1UL)
                     check(cached.contentEquals(database.readBytes()))
                 }
                 check(loaded.reader == page && loaded.completionNotice == null)
@@ -140,21 +141,29 @@ internal fun verifyReaderWordBridge() {
             val key = ReaderTokenKey(importedId, page.anchor, checkNotNull(opened.readerAnalysis))
             val tokens =
                 checkNotNull(dispatch(bridge, Event.LoadReaderTokens(key)).effectiveReaderTokens)
-            val token = tokens.tokens.first { it.surface == "東京" }
-            val details =
-                checkNotNull(
-                    dispatch(
-                            bridge,
-                            Event.LoadEffectiveReaderWord(
-                                EffectiveReaderSelection(tokens.identity, token.segmentIndex)
-                            ),
-                        )
-                        .effectiveReaderWord
-                        ?.details
+            val tokyo = tokens.tokens.filter { it.surface == "東京" }
+            check(tokyo.size == 2)
+            for ((index, token) in tokyo.withIndex().reversed()) {
+                val details =
+                    checkNotNull(
+                        dispatch(
+                                bridge,
+                                Event.LoadEffectiveReaderWord(
+                                    EffectiveReaderSelection(tokens.identity, token.segmentIndex)
+                                ),
+                            )
+                            .effectiveReaderWord
+                            ?.details
+                    )
+                check(
+                    details.encountered == 2UL + index.toULong() && details.lastSeenUnixMs == 5678L
                 )
-            check(details.encountered == 4UL && details.lastSeenUnixMs == 5678L)
+                check(details.seenEarlierOnPage == (index > 0))
+            }
             check(fresh.calls.get() == 0 && fresh.wordCalls.get() == 1)
-            check(ViewModel.bincodeDeserialize(bridge.view()).readerWordMarker == token.anchor)
+            check(
+                ViewModel.bincodeDeserialize(bridge.view()).readerWordMarker == tokyo.first().anchor
+            )
         }
         NativeBridge(directory.resolve("missing.sqlite3").path, listener, HostDictionary()).use {
             bridge ->

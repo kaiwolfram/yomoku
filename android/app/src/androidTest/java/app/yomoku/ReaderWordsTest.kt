@@ -104,13 +104,14 @@ class ReaderWordsTest {
             it.getLong(0)
         }
 
-    private fun activateSurface(surface: String) {
+    private fun activateSurface(surface: String, occurrence: Int = 0) {
         val page = core().view.reader!!
         val snapshot = core().view.effectiveReaderTokens!!
         val span =
-            effectiveDisplayTokens(page, snapshot.identity, snapshot)!!.first {
-                it.token.surface == surface
-            }
+            effectiveDisplayTokens(page, snapshot.identity, snapshot)!!
+                .filter {
+                    it.token.surface == surface
+                }[occurrence]
         val node = compose.onNodeWithTag("reader_text").performScrollTo()
         val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
@@ -124,8 +125,8 @@ class ReaderWordsTest {
         compose.onNodeWithTag("word_surface").assertTextEquals(surface)
     }
 
-    private fun tapSurface(surface: String) {
-        activateSurface(surface)
+    private fun tapSurface(surface: String, occurrence: Int = 0) {
+        activateSurface(surface, occurrence)
         compose.waitUntil(30_000) {
             !core().view.storageBusy &&
                 (core().view.effectiveReaderWord?.details != null ||
@@ -240,11 +241,19 @@ class ReaderWordsTest {
                     .onNodeWithTag("word_encountered")
                     .assertTextEquals(
                         seenHistory(
-                            (savedEncounters + 2).toULong(),
+                            savedEncounters.toULong(),
                             core().view.effectiveReaderWord!!.details!!.lastSeenUnixMs,
                         )
                     )
             }
+            tapSurface("猫", occurrence = 1)
+            val secondCount = savedEncounters + 1
+            val unit = if (secondCount == 1L) "time" else "times"
+            compose
+                .onNodeWithTag("word_encountered")
+                .assertTextEquals("Seen $secondCount $unit · just now")
+            compose.onNodeWithTag("word_status_NEW").performClick()
+            compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
             tapSurface("猫")
             assertCats(VocabularyStatus.NEW)
             assertEncounterProjection()
@@ -657,7 +666,7 @@ class ReaderWordsTest {
                     )
             }
             compose.onNodeWithTag("word_no_match").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("word_encountered").assertTextEquals("Seen 2 times")
+            compose.onNodeWithTag("word_encountered").assertTextEquals("Seen 0 times")
             compose.onNodeWithTag("word_lookup_error").assertDoesNotExist()
             compose.onNodeWithTag("retry_word_details").assertDoesNotExist()
             assertEquals(1, events.filterIsInstance<Event.LoadEffectiveReaderWord>().size)

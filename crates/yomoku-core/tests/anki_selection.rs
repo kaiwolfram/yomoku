@@ -73,6 +73,7 @@ impl Fixture {
             token,
             encountered: 47,
             last_seen_unix_ms: None,
+            seen_earlier_on_page: false,
             candidates: DictionaryCandidates {
                 surface: surface.into(),
                 dictionary_form: None,

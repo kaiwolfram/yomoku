@@ -75,7 +75,8 @@ class ReaderWordDetailsSessionTest {
             assertEquals(selection, loaded.effectiveReaderWord.selection)
             assertNull(loaded.effectiveReaderWord.error)
             assertEquals(tokyo, details.token)
-            assertEquals(2UL, details.encountered)
+            assertEquals(0UL, details.encountered)
+            assertFalse(details.seenEarlierOnPage)
             assertNull(details.lastSeenUnixMs)
             assertTrue(details.candidates.words.isNotEmpty())
             assertTrue(details.candidates.names.isNotEmpty())
@@ -121,7 +122,8 @@ class ReaderWordDetailsSessionTest {
                         )
                     ),
                 )
-            assertEquals(4UL, counted.effectiveReaderWord!!.details!!.encountered)
+            assertEquals(2UL, counted.effectiveReaderWord!!.details!!.encountered)
+            assertFalse(counted.effectiveReaderWord.details.seenEarlierOnPage)
             assertEquals(5678L, counted.effectiveReaderWord.details.lastSeenUnixMs)
             dispatch(core, Event.OpenSettings)
             instrumentation.runOnMainSync {

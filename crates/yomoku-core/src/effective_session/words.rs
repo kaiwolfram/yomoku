@@ -20,6 +20,8 @@ pub struct EffectiveWordDetails {
     pub token: EffectivePageToken,
     pub encountered: u64,
     pub last_seen_unix_ms: Option<i64>,
+    /// An earlier visible occurrence takes precedence over the saved date.
+    pub seen_earlier_on_page: bool,
     pub candidates: DictionaryCandidates,
 }
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -104,16 +106,30 @@ impl EffectiveReaderSession {
         // current page again so taps/status changes cannot accumulate history.
         let details = self.words.details.as_ref().map(|saved| {
             let mut projected = saved.clone();
-            let visible_occurrences = self
+            if let Some(page) = self
                 .page()
                 .filter(|page| page.identity == saved.selection.page)
-                .map_or(0, |page| {
-                    page.tokens
-                        .iter()
-                        .filter(|token| token.surface == saved.token.surface)
-                        .count() as u64
-                });
-            projected.encountered = saved.encountered.saturating_add(visible_occurrences);
+            {
+                let mut visible_occurrences = 0;
+                let mut earlier_occurrences = 0;
+                for token in page
+                    .tokens
+                    .iter()
+                    .filter(|token| token.surface == saved.token.surface)
+                {
+                    visible_occurrences += 1;
+                    earlier_occurrences +=
+                        u64::from(token.segment_index < saved.selection.segment_index);
+                }
+                // A sole occurrence still includes the selected word in its count.
+                let page_encounters = if visible_occurrences == 1 {
+                    1
+                } else {
+                    earlier_occurrences
+                };
+                projected.encountered = saved.encountered.saturating_add(page_encounters);
+                projected.seen_earlier_on_page = earlier_occurrences > 0;
+            }
             projected
         });
         EffectiveReaderWordState {
@@ -235,6 +251,7 @@ impl EffectiveReaderSession {
             token,
             encountered: details.encountered,
             last_seen_unix_ms: details.last_seen_unix_ms,
+            seen_earlier_on_page: false,
             candidates: details.candidates,
         })
     }

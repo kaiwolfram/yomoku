@@ -1366,6 +1366,7 @@ mod tests {
             token,
             encountered: 0,
             last_seen_unix_ms: None,
+            seen_earlier_on_page: false,
         };
         let note = AnkiNote::from_effective_entry(
             chapter,

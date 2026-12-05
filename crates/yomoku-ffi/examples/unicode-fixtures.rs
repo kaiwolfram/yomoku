@@ -237,6 +237,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             token: effective_page.tokens[1].clone(),
             encountered: u64::MAX,
             last_seen_unix_ms: None,
+            seen_earlier_on_page: true,
             candidates: yomoku_core::dictionary::DictionaryCandidates {
                 surface: "𠮷".into(),
                 dictionary_form: Some("原形𠮷\0".into()),

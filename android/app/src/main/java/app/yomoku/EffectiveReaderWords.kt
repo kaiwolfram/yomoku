@@ -216,6 +216,7 @@ private fun EffectiveReaderWordContent(
                     details.encountered,
                     details.candidates,
                     lastSeenUnixMs = details.lastSeenUnixMs,
+                    seenEarlierOnPage = details.seenEarlierOnPage,
                     action = { entry ->
                         AnkiEntryAction(
                             view.ankiEntries.find {

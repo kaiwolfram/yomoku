@@ -278,8 +278,8 @@ fn selected_word_bridge_retries_marker_and_lookup_failures_and_restores_the_save
         .clone()
         .unwrap();
     assert_eq!(details.selection, selected);
-    // Reader details include each exact-surface occurrence on the visible page.
-    assert_eq!(details.encountered, 2);
+    assert_eq!(details.encountered, 1);
+    assert!(details.seen_earlier_on_page);
     let words = details.candidates.words;
     let names = details.candidates.names;
     assert_eq!((words.len(), names.len()), (1, 1));

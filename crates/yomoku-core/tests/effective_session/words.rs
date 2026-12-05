@@ -81,6 +81,7 @@ fn word_projection_is_compact_and_preserves_optional_analyzer_metadata_and_live_
             assert_eq!(word.selection, selection);
             assert_eq!(word.token, expected.token.into());
             assert_eq!(word.encountered, 8);
+            assert!(!word.seen_earlier_on_page);
             assert_eq!(word.candidates, expected.candidates);
             assert_eq!(word.token.reading.is_none(), separate);
             assert_eq!(word.token.dictionary_form.is_none(), separate);
@@ -172,11 +173,11 @@ fn foreign_word_results_fail_closed_without_consuming_another_request() {
 }
 
 #[test]
-fn encounter_projection_recounts_exact_visible_surfaces_on_navigation_and_rereads() {
+fn encounter_projection_uses_page_order_on_navigation_and_rereads() {
     let chapter = ChapterText {
         source_id: 2.try_into().unwrap(),
         chapter_id: 3.try_into().unwrap(),
-        text: "食べた食べた食べる".into(),
+        text: "食べた食べる食べた食べた".into(),
     };
     let mut start = 0;
     let analysis = ChapterAnalysis {
@@ -185,7 +186,7 @@ fn encounter_projection_recounts_exact_visible_surfaces_on_navigation_and_reread
             dictionary_revision: "full@1".into(),
         },
         mode: SplitMode::C,
-        tokens: ["食べた", "食べた", "食べる"]
+        tokens: ["食べた", "食べる", "食べた", "食べた"]
             .into_iter()
             .map(|surface| {
                 let end = start + surface.len();
@@ -206,9 +207,18 @@ fn encounter_projection_recounts_exact_visible_surfaces_on_navigation_and_reread
             .collect(),
     };
     let mut session = EffectiveReaderSession::default();
-    // Forward, backward, and a reread each get a fresh page projection.
-    for (start, end, visible) in [(0, 9, 1), (9, 27, 1), (0, 27, 2), (0, 9, 1)] {
-        for saved in [0, 7, u64::MAX] {
+    // Each tap names the visible index, expected page count and same-page history.
+    // Tap later words first and revisit the initial page after reflow.
+    let first_page = [(0, 1, false)];
+    let second_page = [(2, 1, true), (1, 0, false), (0, 1, false)];
+    let whole_chapter = [(3, 2, true), (2, 1, true), (0, 0, false), (1, 1, false)];
+    for (start, end, taps) in [
+        (0, 9, first_page.as_slice()),
+        (9, 36, second_page.as_slice()),
+        (0, 36, whole_chapter.as_slice()),
+        (0, 9, first_page.as_slice()),
+    ] {
+        for (saved, last_seen) in [(0_u64, None), (7, Some(1234)), (u64::MAX, Some(1234))] {
             let resolved =
                 EffectiveReaderChapter::resolve(&chapter, 4.try_into().unwrap(), &analysis)
                     .unwrap();
@@ -223,36 +233,40 @@ fn encounter_projection_recounts_exact_visible_surfaces_on_navigation_and_reread
                 tokens: resolved.tokens_on_page(page).unwrap(),
                 segmentation: Some(resolved.into_segmentation()),
             };
-            let token = snapshot.tokens.first().unwrap().clone();
-            let details = EffectiveReaderWordDetails {
-                parts: Vec::new(),
-                key: snapshot.key().unwrap(),
-                token,
-                encountered: saved,
-                last_seen_unix_ms: None,
-                candidates: DictionaryCandidates {
-                    surface: "食べた".into(),
-                    dictionary_form: Some("食べる".into()),
-                    words: vec![],
-                    names: vec![],
-                },
-            };
+            let key = snapshot.key().unwrap();
+            let tokens = snapshot.tokens.clone();
             let request = session.begin_load(base(&snapshot)).unwrap();
             assert!(session.word_state().details.is_none());
             assert!(session.accept(request, snapshot));
-            let selection = EffectiveReaderSelection {
-                page: session.page().unwrap().identity,
-                segment_index: details.token.segment_index,
-            };
-            for _ in 0..3 {
-                finish_load(&mut session, selection, details.clone());
-                for _ in 0..3 {
-                    assert_eq!(
-                        session.word_state().details.unwrap().encountered,
-                        saved.saturating_add(visible)
-                    );
+            for &(index, page_encounters, seen_earlier) in taps {
+                let token = tokens[index].clone();
+                let selection = EffectiveReaderSelection {
+                    page: session.page().unwrap().identity,
+                    segment_index: token.segment_index,
+                };
+                let details = EffectiveReaderWordDetails {
+                    parts: Vec::new(),
+                    key: key.clone(),
+                    candidates: DictionaryCandidates {
+                        surface: token.surface.clone(),
+                        dictionary_form: Some("食べる".into()),
+                        words: vec![],
+                        names: vec![],
+                    },
+                    token,
+                    encountered: saved,
+                    last_seen_unix_ms: last_seen,
+                };
+                for _ in 0..2 {
+                    finish_load(&mut session, selection, details.clone());
+                    for _ in 0..2 {
+                        let word = session.word_state().details.unwrap();
+                        assert_eq!(word.encountered, saved.saturating_add(page_encounters));
+                        assert_eq!(word.last_seen_unix_ms, last_seen);
+                        assert_eq!(word.seen_earlier_on_page, seen_earlier);
+                    }
+                    session.dismiss_word();
                 }
-                session.dismiss_word();
             }
         }
     }

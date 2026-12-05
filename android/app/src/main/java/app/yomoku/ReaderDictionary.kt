@@ -71,11 +71,12 @@ internal fun ReaderDictionary(
     encountered: ULong,
     candidates: DictionaryCandidates,
     lastSeenUnixMs: Long? = null,
+    seenEarlierOnPage: Boolean = false,
     action: @Composable (AnkiEntryKey) -> Unit = {},
     notice: @Composable (AnkiEntryKey) -> Unit = {},
 ) {
     Text(
-        seenHistory(encountered, lastSeenUnixMs),
+        seenHistory(encountered, lastSeenUnixMs, seenEarlierOnPage = seenEarlierOnPage),
         modifier = Modifier.testTag("word_encountered"),
     )
     if (candidates.words.isEmpty() && candidates.names.isEmpty()) {

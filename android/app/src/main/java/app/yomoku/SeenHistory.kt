@@ -1,12 +1,13 @@
 package app.yomoku
 
-/** Saved reading dates only; callers may inject time for deterministic rendering/tests. */
 internal fun seenHistory(
     count: ULong,
     lastSeenUnixMs: Long?,
     nowUnixMs: Long = System.currentTimeMillis(),
+    seenEarlierOnPage: Boolean = false,
 ): String {
     val seen = "Seen $count ${if (count == 1UL) "time" else "times"}"
+    if (seenEarlierOnPage) return "$seen · just now"
     if (lastSeenUnixMs == null) return seen
     val elapsed = if (nowUnixMs <= lastSeenUnixMs) 0L else nowUnixMs - lastSeenUnixMs
     val units =

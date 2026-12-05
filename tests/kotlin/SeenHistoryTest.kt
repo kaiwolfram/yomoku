@@ -31,4 +31,8 @@ internal fun verifySeenHistory() {
         check(seenHistory(5UL, now - elapsed, now) == "Seen 5 times · $label")
     }
     check(seenHistory(1UL, now + day, now) == "Seen 1 time · just now")
+    check(seenHistory(1UL, null, now, seenEarlierOnPage = true) == "Seen 1 time · just now")
+    check(
+        seenHistory(5UL, now - 21 * day, now, seenEarlierOnPage = true) == "Seen 5 times · just now"
+    )
 }
