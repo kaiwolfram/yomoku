@@ -2850,6 +2850,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "tokio",
+ "tokio-tungstenite",
  "yomoku-analysis",
  "yomoku-core",
  "yomoku-import",

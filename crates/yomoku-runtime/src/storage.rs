@@ -113,10 +113,7 @@ impl StorageEffects {
                                     .ok();
                             }
                             if let Some(runtime) = &feedback_runtime {
-                                runtime.spawn(async move {
-                                    resolver
-                                        .resolve(crate::feedback::publish(operation, keys).await);
-                                });
+                                runtime.spawn(crate::feedback::publish(operation, keys, resolver));
                             } else {
                                 resolver.resolve(FeedbackResult::DeliveryFailed);
                             }
