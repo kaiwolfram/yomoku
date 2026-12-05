@@ -70,11 +70,13 @@ Use the same release key for updates and keep the keystore outside the checkout.
 If you need a keystore, see the
 [Android command-line signing guide](https://developer.android.com/build/building-cmdline#sign_cmdline).
 
-The signing commands write `yomoku-<version>-arm64-v8a.apk` and
+Pass the intended `versionName` and keystore path to the signing command. It
+checks Gradle's release metadata for both APKs at that version with a matching
+version code, then writes `yomoku-<version>-arm64-v8a.apk` and
 `yomoku-<version>-universal.apk` to `.local/apks/`.
 
 ```sh
-tools/sign-android-release.sh /path/to/release-keystore.p12
+tools/sign-android-release.sh 1.0.0 /path/to/release-keystore.p12
 ```
 
 After verification succeeds, install the signed APK for your device or emulator.
