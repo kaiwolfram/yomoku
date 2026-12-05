@@ -44,6 +44,10 @@ import app.yomoku.shared.FeedbackStatus
 import app.yomoku.shared.FeedbackVersions
 import app.yomoku.shared.ViewModel
 
+// Match the limits in yomoku-core/src/feedback.rs.
+private const val MAX_FEEDBACK_TITLE_BYTES = 256
+private const val MAX_FEEDBACK_BODY_BYTES = 2048
+
 internal val ViewModel.feedbackOpen: Boolean
     get() = feedbackStatus != null && feedbackStatus != FeedbackStatus.SENT
 
@@ -52,6 +56,8 @@ internal fun FeedbackScreen(status: FeedbackStatus, dispatch: (Event) -> Unit) {
     var category by rememberSaveable { mutableStateOf<FeedbackCategory?>(null) }
     var title by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
+    var titleTooLong by remember { mutableStateOf(false) }
+    var bodyTooLong by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val versions =
         remember(context) { FeedbackVersions(context.versionName(), Build.VERSION.RELEASE) }
@@ -102,22 +108,32 @@ internal fun FeedbackScreen(status: FeedbackStatus, dispatch: (Event) -> Unit) {
         OutlinedTextField(
             value = title,
             onValueChange = { value ->
-                title = value.replace('\n', ' ').replace('\r', ' ')
-                if (error != null) dispatch(Event.EditFeedback)
+                titleTooLong = value.exceedsByteLimit(MAX_FEEDBACK_TITLE_BYTES)
+                if (!titleTooLong) {
+                    title = value.replace('\n', ' ').replace('\r', ' ')
+                    if (error != null) dispatch(Event.EditFeedback)
+                }
             },
             modifier = Modifier.fillMaxWidth().testTag("feedback_title"),
             label = { Text(stringResource(R.string.feedback_title)) },
+            supportingText = { FeedbackLimit(MAX_FEEDBACK_TITLE_BYTES, titleTooLong) },
+            isError = titleTooLong,
             enabled = !sending,
             singleLine = true,
         )
         OutlinedTextField(
             value = body,
             onValueChange = { value ->
-                body = value
-                if (error != null) dispatch(Event.EditFeedback)
+                bodyTooLong = value.exceedsByteLimit(MAX_FEEDBACK_BODY_BYTES)
+                if (!bodyTooLong) {
+                    body = value
+                    if (error != null) dispatch(Event.EditFeedback)
+                }
             },
             modifier = Modifier.fillMaxWidth().testTag("feedback_message"),
             label = { Text(stringResource(R.string.feedback_message)) },
+            supportingText = { FeedbackLimit(MAX_FEEDBACK_BODY_BYTES, bodyTooLong) },
+            isError = bodyTooLong,
             enabled = !sending,
             minLines = 5,
             maxLines = 10,
@@ -165,6 +181,20 @@ internal fun FeedbackScreen(status: FeedbackStatus, dispatch: (Event) -> Unit) {
             )
         }
     }
+}
+
+private fun String.exceedsByteLimit(limit: Int): Boolean =
+    length > limit || encodeToByteArray().size > limit
+
+@Composable
+private fun FeedbackLimit(limit: Int, tooLong: Boolean) {
+    Text(
+        stringResource(
+            if (tooLong) R.string.feedback_edit_too_long else R.string.feedback_byte_limit,
+            limit,
+        ),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 private fun FeedbackCategory.labelResource(): Int =

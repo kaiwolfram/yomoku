@@ -5,6 +5,43 @@ use yomoku_core::{
 };
 
 #[test]
+fn feedback_checks_utf8_byte_limits_before_publishing() {
+    let core = Core::<Yomoku>::new();
+    core.process_event(Event::OpenSettings);
+    core.process_event(Event::OpenFeedback);
+
+    let draft = FeedbackDraft {
+        category: FeedbackCategory::Feedback,
+        title: "あ".repeat(85) + "a",
+        body: "🙂".repeat(512),
+        versions: None,
+    };
+    let send = |draft| Event::SendFeedback {
+        draft,
+        created_at: 42,
+    };
+    for oversized in [
+        FeedbackDraft {
+            title: draft.title.clone() + " ",
+            ..draft.clone()
+        },
+        FeedbackDraft {
+            body: draft.body.clone() + "a",
+            ..draft.clone()
+        },
+    ] {
+        assert!(core.process_event(send(oversized)).is_empty());
+        assert_eq!(core.view().feedback_status, Some(FeedbackStatus::Editing));
+    }
+
+    let effects = core.process_event(send(draft.clone()));
+    assert!(effects.iter().any(|effect| matches!(
+        effect,
+        Effect::PublishFeedback(request) if request.operation.draft == draft
+    )));
+}
+
+#[test]
 fn feedback_requires_settings_and_retains_the_original_event_time_on_retry() {
     let core = Core::<Yomoku>::new();
     let draft = FeedbackDraft {

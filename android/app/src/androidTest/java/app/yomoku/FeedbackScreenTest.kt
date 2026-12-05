@@ -1,8 +1,14 @@
 package app.yomoku
 
+import android.content.ClipData
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -25,12 +31,37 @@ class FeedbackScreenTest {
         compose.onNodeWithText("Give us feedback").performScrollTo().performClick()
         compose.onNodeWithTag("screen_title").assertTextEquals("Give us feedback")
         compose.onNodeWithText("Feature request").performClick()
-        compose.onNodeWithTag("feedback_title").performTextInput("A saved draft")
+        val title = compose.onNodeWithTag("feedback_title")
+        val message = compose.onNodeWithTag("feedback_message")
+        val titleAtLimit = "あ".repeat(85) + "a"
+        val messageAtLimit = "🙂".repeat(512)
+        compose.onNodeWithText("Maximum 256 UTF-8 bytes").assertExists()
+        compose.onNodeWithText("Maximum 2048 UTF-8 bytes").assertExists()
+        title.performScrollTo().performTextInput(titleAtLimit)
+        title.assertTextContains(titleAtLimit)
+        title.performTextInput("a")
+        title.assertTextContains(titleAtLimit)
+        compose
+            .onNodeWithText("Edit exceeds the 256 UTF-8 byte limit. Previous text kept.")
+            .assertExists()
+        title.performTextReplacement("A shorter title")
+        compose.onNodeWithText("Maximum 256 UTF-8 bytes").assertExists()
+        title.performTextReplacement(titleAtLimit)
+
+        message.performScrollTo().performTextInput(messageAtLimit)
+        message.assertTextContains(messageAtLimit)
+        message.performTextInput("a")
+        message.assertTextContains(messageAtLimit)
+        compose
+            .onNodeWithText("Edit exceeds the 2048 UTF-8 byte limit. Previous text kept.")
+            .assertExists()
+
         compose.activityRule.scenario.recreate()
         compose.onNodeWithTag("screen_title").assertTextEquals("Give us feedback")
         compose.onNodeWithText("Feature request").assertIsSelected()
-        compose.onNodeWithTag("feedback_title").assertTextContains("A saved draft")
-        compose.onNodeWithTag("feedback_send").assertIsNotEnabled()
+        title.assertTextContains(titleAtLimit)
+        message.assertTextContains(messageAtLimit)
+        compose.onNodeWithTag("feedback_send").performScrollTo().assertIsEnabled()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithTag("screen_title").assertTextEquals("Settings")
     }
@@ -41,26 +72,39 @@ class FeedbackScreenTest {
         val events = mutableListOf<Event.SendFeedback>()
         val status = mutableStateOf<FeedbackStatus?>(null)
         val settings = core.view.copy(settingsOpen = true)
+        val clipboard =
+            object : Clipboard {
+                private var clip: ClipEntry? =
+                    ClipEntry(ClipData.newPlainText("Diagnostic log", "a".repeat(8_192)))
+
+                override suspend fun getClipEntry(): ClipEntry? = clip
+
+                override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+                    clip = clipEntry
+                }
+            }
         compose.runOnUiThread {
             compose.activity.setContent {
-                MaterialTheme {
-                    YomokuApp(
-                        settings.copy(feedbackStatus = status.value),
-                        "feedback-test",
-                        { event ->
-                            when (event) {
-                                Event.OpenFeedback,
-                                Event.EditFeedback -> status.value = FeedbackStatus.EDITING
-                                Event.CloseFeedback,
-                                Event.DismissFeedbackSent -> status.value = null
-                                is Event.SendFeedback -> {
-                                    events += event
-                                    status.value = FeedbackStatus.SENDING
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    MaterialTheme {
+                        YomokuApp(
+                            settings.copy(feedbackStatus = status.value),
+                            "feedback-test",
+                            { event ->
+                                when (event) {
+                                    Event.OpenFeedback,
+                                    Event.EditFeedback -> status.value = FeedbackStatus.EDITING
+                                    Event.CloseFeedback,
+                                    Event.DismissFeedbackSent -> status.value = null
+                                    is Event.SendFeedback -> {
+                                        events += event
+                                        status.value = FeedbackStatus.SENDING
+                                    }
+                                    else -> Unit
                                 }
-                                else -> Unit
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -89,6 +133,12 @@ class FeedbackScreenTest {
         assertTrue(checkNotNull(events.single().draft.versions).android.isNotBlank())
 
         compose.runOnIdle { status.value = FeedbackStatus.DELIVERYFAILED }
+        val message = compose.onNodeWithTag("feedback_message")
+        message.performScrollTo().performSemanticsAction(SemanticsActions.PasteText) { it() }
+        message.assertTextContains("Details")
+        compose
+            .onNodeWithText("Edit exceeds the 2048 UTF-8 byte limit. Previous text kept.")
+            .assertExists()
         send.performScrollTo().assertTextEquals("Retry").performClick()
         assertEquals(events[0].draft, events[1].draft)
         compose.runOnIdle { status.value = FeedbackStatus.SENT }

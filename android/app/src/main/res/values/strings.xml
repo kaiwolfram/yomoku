@@ -66,6 +66,8 @@
     <string name="feedback_general">Feedback</string>
     <string name="feedback_title">Title</string>
     <string name="feedback_message">Message</string>
+    <string name="feedback_byte_limit">Maximum %1$d UTF-8 bytes</string>
+    <string name="feedback_edit_too_long">Edit exceeds the %1$d UTF-8 byte limit. Previous text kept.</string>
     <string name="feedback_public">Your submission will be posted publicly on Nostr.</string>
     <string name="feedback_bug_versions">Your report will include Yomoku %1$s and Android %2$s.</string>
     <string name="feedback_send">Send</string>

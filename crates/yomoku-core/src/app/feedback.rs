@@ -1,5 +1,8 @@
 use super::*;
-use crate::feedback::{FeedbackCategory, FeedbackResult, FeedbackStatus, PublishFeedback};
+use crate::feedback::{
+    FeedbackCategory, FeedbackResult, FeedbackStatus, PublishFeedback, MAX_FEEDBACK_BODY_BYTES,
+    MAX_FEEDBACK_TITLE_BYTES,
+};
 
 impl Yomoku {
     pub(super) fn update_feedback(
@@ -41,7 +44,9 @@ impl Yomoku {
                             | FeedbackStatus::DeliveryFailed
                             | FeedbackStatus::SigningFailed
                     )
-                ) || draft.title.trim().is_empty()
+                ) || draft.title.len() > MAX_FEEDBACK_TITLE_BYTES
+                    || draft.body.len() > MAX_FEEDBACK_BODY_BYTES
+                    || draft.title.trim().is_empty()
                     || draft.title.contains(['\n', '\r'])
                     || draft.body.trim().is_empty()
                     || (draft.category == FeedbackCategory::BugReport) != draft.versions.is_some()

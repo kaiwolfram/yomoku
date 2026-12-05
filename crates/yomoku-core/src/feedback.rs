@@ -1,6 +1,10 @@
 use crux_core::capability::Operation;
 use serde::{Deserialize, Serialize};
 
+// Match the Android form. These leave room in the relay message for JSON escaping and metadata.
+pub(crate) const MAX_FEEDBACK_TITLE_BYTES: usize = 256;
+pub(crate) const MAX_FEEDBACK_BODY_BYTES: usize = 2048;
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 #[repr(C)]
