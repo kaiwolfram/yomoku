@@ -40,7 +40,7 @@ internal fun verifyStatisticsBridge() {
             dispatch(bridge, Event.SelectDestination(Destination.STATISTICS))
             check(
                 ViewModel.bincodeDeserialize(bridge.view()).statistics.timeframe ==
-                    StatisticsTimeframe.LASTWEEK
+                    StatisticsTimeframe.ALLTIME
             )
             // Invalid dates remain statistics-only errors; Retry keeps the cutoff.
             val invalid = dispatch(bridge, Event.LoadStatistics(-1), 1)
@@ -54,14 +54,9 @@ internal fun verifyStatisticsBridge() {
                     retried.statistics.error == DocumentError.INCOMPATIBLEDATABASE
             )
             val empty = dispatch(bridge, Event.LoadStatistics(0), 1)
-            check(
-                checkNotNull(empty.statistics.data)
-                    .buckets
-                    .single()
-                    .values
-                    .reading
-                    .japaneseOccurrences == 0UL
-            )
+            val emptyData = checkNotNull(empty.statistics.data)
+            check(emptyData.grouping == StatisticsGrouping.HOURLY)
+            check(emptyData.buckets.single().values.reading.japaneseOccurrences == 0UL)
             dispatch(bridge, Event.SelectDestination(Destination.LIBRARY))
             val id =
                 checkNotNull(dispatch(bridge, Event.CreatePaste("猫 猫 犬"), 1).importSummary)

@@ -113,7 +113,8 @@ There are no submission/model-creation journals, export history or startup repla
 The required `statistics_settings` singleton (`id = 1`) stores one of
 `today`, `last_week`, `last_month`, `last_quarter`, `last_year`, or `all_time`.
 Migration 2 extends the constraint to allow `today` and copies the saved preference.
-New databases default to `last_week`. Native typed
+New databases default to `all_time`, and existing databases and backups retain
+their saved preference. All-time grouping is calculated per query. Native typed
 read/save effects share the SQLite FIFO; one preference request runs at a time,
 coalescing later selections even after navigation. Statistics Retry retries failed
 preference operations. Missing or invalid settings are errors and are never repaired.

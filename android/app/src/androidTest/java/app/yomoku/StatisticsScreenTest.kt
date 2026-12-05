@@ -67,12 +67,9 @@ class StatisticsScreenTest {
 
     @Test
     fun persistedIntervalIsVisibleAndDropdownSelectionPreservesVerticalScroll() {
-        frame.value =
-            frame.value.copy(
-                statistics = frame.value.statistics.copy(timeframe = StatisticsTimeframe.ALLTIME)
-            )
+        frame.value = statisticsView(StatisticsTimeframe.LASTWEEK)
         render()
-        compose.onNodeWithTag("statistics_timeframe").assertTextContains("All time")
+        compose.onNodeWithTag("statistics_timeframe").assertTextContains("Last week")
         compose.onNodeWithTag("statistics_scroll").performSemanticsAction(
             SemanticsActions.ScrollBy
         ) {
@@ -87,7 +84,7 @@ class StatisticsScreenTest {
                 .value()
         val y = vertical()
         compose.onNodeWithTag("statistics_timeframe").performTouchInput { click() }
-        compose.onNodeWithTag("statistics_timeframe_ALLTIME").assertIsSelected()
+        compose.onNodeWithTag("statistics_timeframe_LASTWEEK").assertIsSelected()
         compose.onNodeWithTag("statistics_timeframe_TODAY").performClick()
         compose.onNodeWithTag("statistics_timeframe_TODAY").assertDoesNotExist()
         assertEquals(
@@ -145,10 +142,63 @@ class StatisticsScreenTest {
         assertTrue(today.getUnclippedBoundsInRoot().top < lastWeek.getUnclippedBoundsInRoot().top)
         today.performClick()
         compose.onNodeWithText("Hourly · UTC · lifetime values").assertIsDisplayed()
+        assertChartEndpoints("2024-02-29 00:30", "2024-03-01 00:30")
+    }
+
+    @Test
+    fun allTimeCaptionsAndEndpointsFollowTheLoadedGrouping() {
+        val fixture = statisticsFixture()
+        val start = 1_709_164_800_000L // 2024-02-29 00:00 UTC
+        val end = start + 30 * 60_000L + 1
+        val data =
+            fixture.copy(
+                startUnixMs = start,
+                endExclusiveUnixMs = end,
+                buckets = listOf(StatisticsBucket(start, end, fixture.buckets.last().values)),
+            )
+        frame.value =
+            frame.value.copy(
+                statistics = StatisticsState(StatisticsTimeframe.ALLTIME, loading = true)
+            )
+        render()
+        val header = compose.onNodeWithTag("statistics_header")
+        fun headerHeight() = header.getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        val initialHeight = headerHeight()
+        compose.onNodeWithText("UTC · lifetime values", substring = true).assertDoesNotExist()
+        for ((grouping, label) in
+            listOf(
+                StatisticsGrouping.DAILY to "Daily",
+                StatisticsGrouping.WEEKLY to "Weekly",
+                StatisticsGrouping.MONTHLY to "Monthly",
+                StatisticsGrouping.QUARTERLY to "Quarterly",
+                StatisticsGrouping.YEARLY to "Yearly",
+                StatisticsGrouping.HOURLY to "Hourly",
+            )) {
+            compose.runOnUiThread {
+                frame.value =
+                    frame.value.copy(
+                        statistics =
+                            frame.value.statistics.copy(
+                                query = StatisticsQuery(StatisticsTimeframe.ALLTIME, end - 1),
+                                loading = false,
+                                data = data.copy(grouping = grouping),
+                            )
+                    )
+            }
+            compose.onNodeWithText("$label · UTC · lifetime values").assertIsDisplayed()
+            assertEquals(initialHeight, headerHeight())
+            if (grouping == StatisticsGrouping.YEARLY) {
+                compose.onNodeWithText("2024-02-29 – 2024-02-29 (UTC)").assertIsDisplayed()
+            }
+        }
+        assertChartEndpoints("2024-02-29 00:00", "2024-02-29 00:30")
+    }
+
+    private fun assertChartEndpoints(start: String, end: String) {
         val scroll = compose.onNodeWithTag("statistics_scroll")
         StatisticsChart.entries.forEach { chart ->
             val card = hasTestTag("statistics_card_${chart.name}")
-            for (label in listOf("2024-02-29 00:30", "2024-03-01 00:30")) {
+            for (label in listOf(start, end)) {
                 val endpoint = hasText(label) and hasAnyAncestor(card)
                 scroll.performScrollToNode(endpoint)
                 compose.onNode(endpoint).assertIsDisplayed()
@@ -202,17 +252,21 @@ class StatisticsScreenTest {
         assertEquals(Event.RetryStatistics, events.last())
         show(StatisticsTimeframe.ALLTIME, true, previous)
         assertEquals(top, chartTop(), 0.5f)
-        show(StatisticsTimeframe.ALLTIME, false, statisticsFixture(StatisticsTimeframe.ALLTIME))
+        show(
+            StatisticsTimeframe.ALLTIME,
+            false,
+            statisticsFixture().copy(grouping = StatisticsGrouping.QUARTERLY),
+        )
         assertEquals(top, chartTop(), 0.5f)
         list.performScrollToKey("header")
-        compose.onNodeWithText("Monthly · UTC · lifetime values").assertIsDisplayed()
+        compose.onNodeWithText("Quarterly · UTC · lifetime values").assertIsDisplayed()
     }
 
     @Test
     fun overviewChartsHaveNoDetailActionsAndAllTimeframeEvents() {
         render()
         compose.onNodeWithTag("statistics_card_KNOWN").assertDoesNotExist()
-        compose.onNodeWithTag("statistics_timeframe").assertTextContains("Last week")
+        compose.onNodeWithTag("statistics_timeframe").assertTextContains("All time")
         captureUiTrial(compose, "statistics")
         StatisticsTimeframe.entries.forEach { timeframe ->
             compose.onNodeWithTag("statistics_timeframe").performTouchInput { click() }
@@ -238,8 +292,7 @@ class StatisticsScreenTest {
             compose.onNodeWithTag("statistics_timeframe_${timeframe.name}").assertDoesNotExist()
             compose.onNodeWithTag("statistics_timeframe").performClick()
             compose.onNodeWithTag("statistics_timeframe_${timeframe.name}").assertIsSelected()
-            if (timeframe == StatisticsTimeframe.LASTWEEK)
-                captureUiTrial(compose, "statistics-menu")
+            if (timeframe == StatisticsTimeframe.ALLTIME) captureUiTrial(compose, "statistics-menu")
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
                 .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             compose.onNodeWithTag("statistics_timeframe_${timeframe.name}").assertDoesNotExist()
@@ -404,12 +457,12 @@ class StatisticsScreenTest {
     fun dropdownDismissesOnOutsideTapAndWhenLoadingGuardDisablesIt() {
         render()
         compose.onNodeWithTag("statistics_timeframe").performTouchInput { click() }
-        compose.onNodeWithTag("statistics_timeframe_LASTWEEK").assertIsSelected()
+        compose.onNodeWithTag("statistics_timeframe_ALLTIME").assertIsSelected()
         tapBelowPopup(compose.activity)
-        compose.onNodeWithTag("statistics_timeframe_LASTWEEK").assertDoesNotExist()
+        compose.onNodeWithTag("statistics_timeframe_ALLTIME").assertDoesNotExist()
         compose.onNodeWithTag("statistics_timeframe").performClick()
         compose.runOnUiThread { frame.value = frame.value.copy(storageBusy = true) }
-        compose.onNodeWithTag("statistics_timeframe_LASTWEEK").assertDoesNotExist()
+        compose.onNodeWithTag("statistics_timeframe_ALLTIME").assertDoesNotExist()
         compose.onNodeWithTag("statistics_timeframe").assertIsNotEnabled()
         compose.runOnUiThread {
             frame.value = frame.value.copy(statistics = frame.value.statistics.copy(loading = true))
@@ -436,8 +489,10 @@ class StatisticsScreenTest {
     }
 }
 
-private fun statisticsView(): ViewModel {
-    val data = statisticsFixture()
+private fun statisticsView(
+    timeframe: StatisticsTimeframe = StatisticsTimeframe.ALLTIME
+): ViewModel {
+    val data = statisticsFixture(timeframe)
     return ViewModel(
         ankiAddedNotice = null,
         ankiSettings = AnkiSettingsView(AnkiSettingsPhase.UNLOADED, null, null),
@@ -451,8 +506,8 @@ private fun statisticsView(): ViewModel {
             ),
         statistics =
             StatisticsState(
-                StatisticsTimeframe.LASTWEEK,
-                StatisticsQuery(StatisticsTimeframe.LASTWEEK, data.endExclusiveUnixMs - 1),
+                timeframe,
+                StatisticsQuery(timeframe, data.endExclusiveUnixMs - 1),
                 false,
                 data = data,
             ),

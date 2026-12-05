@@ -153,7 +153,7 @@ fn old_release_snapshot_migrates_and_corrupt_candidates_leave_destination_intact
     let target = TestDatabase::new();
     let mut old = Connection::open(snapshot.path()).unwrap();
     migrate(&mut old, &MIGRATIONS[..1]).unwrap();
-    old.execute("UPDATE statistics_settings SET timeframe = 'all_time'", [])
+    old.execute("UPDATE statistics_settings SET timeframe = 'last_week'", [])
         .unwrap();
     drop(old);
     Storage::restore_backup_snapshot(&target.path(), &snapshot.path()).unwrap();
@@ -161,7 +161,7 @@ fn old_release_snapshot_migrates_and_corrupt_candidates_leave_destination_intact
     assert_eq!(restored.schema_version().unwrap(), 3);
     assert_eq!(
         restored.statistics_timeframe().unwrap(),
-        StatisticsTimeframe::AllTime
+        StatisticsTimeframe::LastWeek
     );
     assert_eq!(
         history(&snapshot.path()),

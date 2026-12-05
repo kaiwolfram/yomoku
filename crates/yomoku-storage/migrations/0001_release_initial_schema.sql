@@ -243,4 +243,4 @@ CREATE INDEX epub_inline_images_by_asset ON epub_inline_images (document_id, pat
 INSERT INTO reader_settings VALUES (1, 250, 16, 150);
 INSERT INTO library_read_clock VALUES (1, 0);
 INSERT INTO anki_settings VALUES (1, NULL);
-INSERT INTO statistics_settings (id, timeframe) VALUES (1, 'last_week');
+INSERT INTO statistics_settings (id, timeframe) VALUES (1, 'all_time');

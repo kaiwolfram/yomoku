@@ -1,7 +1,7 @@
 package app.yomoku
 
 import app.yomoku.shared.StatisticsBuckets
-import app.yomoku.shared.StatisticsTimeframe
+import app.yomoku.shared.StatisticsGrouping
 import app.yomoku.shared.StatisticsValues
 import java.time.Instant
 import java.time.ZoneOffset
@@ -58,6 +58,6 @@ internal fun statisticsDate(unixMs: Long): String =
 private val utcDateAndTime =
     DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT).withZone(ZoneOffset.UTC)
 
-internal fun statisticsEndpoint(unixMs: Long, timeframe: StatisticsTimeframe): String =
-    if (timeframe == StatisticsTimeframe.TODAY) utcDateAndTime.format(Instant.ofEpochMilli(unixMs))
+internal fun statisticsEndpoint(unixMs: Long, grouping: StatisticsGrouping): String =
+    if (grouping == StatisticsGrouping.HOURLY) utcDateAndTime.format(Instant.ofEpochMilli(unixMs))
     else statisticsDate(unixMs)

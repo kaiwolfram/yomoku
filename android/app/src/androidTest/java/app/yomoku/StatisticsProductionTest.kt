@@ -52,7 +52,10 @@ class StatisticsProductionTest {
     @Test
     fun chartsRefreshAfterImportManualStatusReadingAndRecreationInEveryTimeframe() {
         idle()
-        visit()
+        val initial = visit()
+        compose.onNodeWithTag("statistics_timeframe").assertTextContains("All time")
+        assertEquals(StatisticsTimeframe.ALLTIME, initial.timeframe)
+        assertEquals(StatisticsGrouping.HOURLY, initial.grouping)
         val before = totals()
         compose.onNode(hasText("Library") and hasClickAction()).performClick()
         idle()

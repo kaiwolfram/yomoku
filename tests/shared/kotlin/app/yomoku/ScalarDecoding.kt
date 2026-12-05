@@ -174,7 +174,7 @@ internal fun scalarVocabularyView(ids: List<VocabularyId>): ViewModel =
                 nextOffset = if (ids.size > 100) 100UL else null,
                 loading = false,
             ),
-        statistics = StatisticsState(StatisticsTimeframe.LASTWEEK, loading = false),
+        statistics = StatisticsState(StatisticsTimeframe.ALLTIME, loading = false),
         destination = Destination.VOCABULARY,
         settingsOpen = false,
         documents = emptyList(),

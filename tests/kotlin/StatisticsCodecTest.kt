@@ -6,7 +6,19 @@ import java.io.File
 internal fun verifyStatisticsCodecs(dir: String) {
     check(StatisticsTimeframe.entries[2] == StatisticsTimeframe.LASTQUARTER)
     check(StatisticsTimeframe.entries[5] == StatisticsTimeframe.TODAY)
-    StatisticsTimeframe.entries.forEachIndexed { index, timeframe ->
+    val groupings =
+        listOf(
+            StatisticsGrouping.DAILY,
+            StatisticsGrouping.DAILY,
+            StatisticsGrouping.WEEKLY,
+            StatisticsGrouping.WEEKLY,
+            StatisticsGrouping.MONTHLY,
+            StatisticsGrouping.HOURLY,
+            StatisticsGrouping.QUARTERLY,
+            StatisticsGrouping.YEARLY,
+        )
+    groupings.forEachIndexed { index, grouping ->
+        val timeframe = StatisticsTimeframe.entries.getOrElse(index) { StatisticsTimeframe.ALLTIME }
         val bytes = File(dir, "statistics-view-$index.bin").readBytes()
         val view = ViewModel.bincodeDeserialize(bytes)
         val state = view.statistics
@@ -14,6 +26,7 @@ internal fun verifyStatisticsCodecs(dir: String) {
         check(state.query.asOfUnixMs == 1_800_000_000_123L)
         val data = checkNotNull(state.data)
         check(data.timeframe == timeframe && data.endExclusiveUnixMs == 1_800_000_000_124L)
+        check(data.grouping == grouping)
         check(data.opening == data.buckets.single().values)
         check(data.opening.reading.japaneseOccurrences == ULong.MAX_VALUE)
         check(
@@ -31,7 +44,7 @@ internal fun verifyStatisticsCodecs(dir: String) {
         val bytes = File(dir, "statistics-state-$index.bin").readBytes()
         val view = ViewModel.bincodeDeserialize(bytes)
         check(view.statistics.data == null && view.statistics.query == null)
-        check(view.statistics.timeframe == StatisticsTimeframe.LASTWEEK)
+        check(view.statistics.timeframe == StatisticsTimeframe.ALLTIME)
         check(view.statistics.loading == (index == 1))
         check(view.statistics.error == if (index == 2) DocumentError.INVALIDDOCUMENT else null)
         check(view.bincodeSerialize().contentEquals(bytes))

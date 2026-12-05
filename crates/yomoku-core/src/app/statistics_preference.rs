@@ -265,7 +265,7 @@ fn explicit_default_choice_wins_over_late_startup_restore() {
     ));
     drop(Yomoku.update(
         Event::SetStatisticsTimeframe {
-            timeframe: LastWeek,
+            timeframe: AllTime,
             as_of_unix_ms: 100,
         },
         &mut model,
@@ -274,9 +274,9 @@ fn explicit_default_choice_wins_over_late_startup_restore() {
         Event::StatisticsTimeframeFinished(1, StorageResult::StatisticsTimeframeLoaded(LastYear)),
         &mut model,
     ));
-    assert_eq!(model.statistics.timeframe, LastWeek);
+    assert_eq!(model.statistics.timeframe, AllTime);
     assert_eq!(
         model.statistics_preference_request,
-        Some((2, Some(LastWeek)))
+        Some((2, Some(AllTime)))
     );
 }

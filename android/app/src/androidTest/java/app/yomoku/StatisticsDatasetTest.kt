@@ -80,7 +80,7 @@ class StatisticsDatasetTest {
 }
 
 internal fun statisticsFixture(
-    timeframe: StatisticsTimeframe = StatisticsTimeframe.LASTWEEK
+    timeframe: StatisticsTimeframe = StatisticsTimeframe.ALLTIME
 ): StatisticsBuckets {
     val start = 1_700_000_000_000L
     val opening =
@@ -90,6 +90,14 @@ internal fun statisticsFixture(
         )
     return StatisticsBuckets(
         timeframe,
+        when (timeframe) {
+            StatisticsTimeframe.ALLTIME,
+            StatisticsTimeframe.TODAY -> StatisticsGrouping.HOURLY
+            StatisticsTimeframe.LASTWEEK,
+            StatisticsTimeframe.LASTMONTH -> StatisticsGrouping.DAILY
+            StatisticsTimeframe.LASTQUARTER,
+            StatisticsTimeframe.LASTYEAR -> StatisticsGrouping.WEEKLY
+        },
         start,
         start + 4000,
         opening,

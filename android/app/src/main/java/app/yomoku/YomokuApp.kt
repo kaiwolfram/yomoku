@@ -367,7 +367,7 @@ private fun YomokuPreview() {
                         rows = emptyList(),
                         loading = false,
                     ),
-                statistics = StatisticsState(StatisticsTimeframe.LASTWEEK, loading = false),
+                statistics = StatisticsState(StatisticsTimeframe.ALLTIME, loading = false),
                 destination = Destination.LIBRARY,
                 settingsOpen = false,
                 documents = emptyList(),

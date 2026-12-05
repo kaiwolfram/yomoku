@@ -8,8 +8,11 @@ use yomoku_core::{
     app::{Event, ViewModel, Yomoku},
     library::WordStatusCounts,
     statistics::{
-        LifetimeReadingTotals, StatisticsBucket, StatisticsBuckets, StatisticsQuery,
-        StatisticsState, StatisticsTimeframe, StatisticsValues,
+        LifetimeReadingTotals, StatisticsBucket, StatisticsBuckets,
+        StatisticsGrouping::{Daily, Hourly, Monthly, Quarterly, Weekly, Yearly},
+        StatisticsQuery, StatisticsState,
+        StatisticsTimeframe::*,
+        StatisticsValues,
     },
     storage::DocumentError,
 };
@@ -18,13 +21,15 @@ pub fn exchange(dir: &Path, writing: bool) -> Result<(), Box<dyn Error>> {
     if writing {
         fs::create_dir_all(dir)?;
     }
-    for (index, timeframe) in [
-        StatisticsTimeframe::LastWeek,
-        StatisticsTimeframe::LastMonth,
-        StatisticsTimeframe::LastQuarter,
-        StatisticsTimeframe::LastYear,
-        StatisticsTimeframe::AllTime,
-        StatisticsTimeframe::Today,
+    for (index, (timeframe, grouping)) in [
+        (LastWeek, Daily),
+        (LastMonth, Daily),
+        (LastQuarter, Weekly),
+        (LastYear, Weekly),
+        (AllTime, Monthly),
+        (Today, Hourly),
+        (AllTime, Quarterly),
+        (AllTime, Yearly),
     ]
     .into_iter()
     .enumerate()
@@ -53,6 +58,7 @@ pub fn exchange(dir: &Path, writing: bool) -> Result<(), Box<dyn Error>> {
             error: None,
             data: Some(StatisticsBuckets {
                 timeframe,
+                grouping,
                 start_unix_ms: 1_799_000_000_000,
                 end_exclusive_unix_ms: query.as_of_unix_ms + 1,
                 opening: values,

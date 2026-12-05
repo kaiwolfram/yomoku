@@ -193,11 +193,11 @@ fn corrupt_typography_is_rejected_without_writes_or_silent_repair() {
 }
 
 #[test]
-fn statistics_timeframe_defaults_to_last_week_and_reopens_with_other_settings() {
+fn statistics_timeframe_defaults_to_all_time_and_reopens_with_other_settings() {
     use yomoku_core::statistics::StatisticsTimeframe::*;
     let database = TestDatabase::new();
     let mut storage = Storage::open(database.path()).unwrap();
-    assert_eq!(storage.statistics_timeframe().unwrap(), LastWeek);
+    assert_eq!(storage.statistics_timeframe().unwrap(), AllTime);
     storage.save_page_length(PageLength::Characters750).unwrap();
     for value in [LastWeek, LastMonth, LastQuarter, LastYear, AllTime, Today] {
         assert_eq!(storage.save_statistics_timeframe(value).unwrap(), value);
@@ -268,7 +268,7 @@ fn statistics_timeframe_write_failure_keeps_previous_value_and_can_retry() {
         storage.save_statistics_timeframe(LastYear),
         Err(StorageError::Sqlite(_))
     ));
-    assert_eq!(storage.statistics_timeframe().unwrap(), LastWeek);
+    assert_eq!(storage.statistics_timeframe().unwrap(), AllTime);
     assert!(storage.connection.is_autocommit());
     storage
         .connection

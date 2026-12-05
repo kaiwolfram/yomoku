@@ -2,12 +2,14 @@ use yomoku_core::{
     library::WordStatusCounts,
     statistics::{
         statistics_buckets, LifetimeReadingTotals, ReadingTimelinePoint,
+        StatisticsGrouping::{Daily, Hourly, Monthly, Quarterly, Weekly, Yearly},
         StatisticsTimeframe::{self, *},
         StatusTimelinePoint,
     },
 };
 
-const DAY: i64 = 86_400_000;
+const HOUR: i64 = 3_600_000;
+const DAY: i64 = 24 * HOUR;
 
 // Independent UTC fixtures, generated with Python datetime, not the projection's
 // Gregorian conversion. Keeping them literal also tests the Unix epoch mapping.
@@ -36,6 +38,11 @@ fn date(iso: &str) -> i64 {
         "2024-01-01" => 1_704_067_200_000,
         "2024-02-01" => 1_706_745_600_000,
         "2024-04-01" => 1_711_929_600_000,
+        "2000-01-01" => 946_684_800_000,
+        "2000-01-03" => 946_857_600_000,
+        "2004-05-01" => 1_083_369_600_000,
+        "2013-01-01" => 1_356_998_400_000,
+        "2052-01-01" => 2_587_680_000_000,
         _ => panic!("missing date fixture: {iso}"),
     }
 }
@@ -65,16 +72,16 @@ fn status(timestamp: i64, counts: [u64; 5]) -> StatusTimelinePoint {
 
 #[test]
 fn defaults_rolling_calendar_months_and_partial_today() {
-    assert_eq!(StatisticsTimeframe::default(), LastWeek);
+    assert_eq!(StatisticsTimeframe::default(), AllTime);
     let now = date("2024-03-31") + DAY / 2;
-    for (frame, start) in [
-        (LastMonth, "2024-02-29"),
-        (LastQuarter, "2023-12-31"),
-        (LastYear, "2023-03-31"),
-        (AllTime, "2024-03-01"),
+    for (frame, start, grouping) in [
+        (LastMonth, "2024-02-29", Daily),
+        (LastQuarter, "2023-12-31", Weekly),
+        (LastYear, "2023-03-31", Weekly),
     ] {
         let result = statistics_buckets(frame, now, &[], &[]).unwrap();
         assert_eq!(result.timeframe, frame);
+        assert_eq!(result.grouping, grouping);
         assert_eq!(result.start_unix_ms, date(start));
         assert_eq!(result.end_exclusive_unix_ms, now + 1);
         assert_eq!(result.buckets.first().unwrap().start_unix_ms, date(start));
@@ -172,6 +179,10 @@ fn leap_days_centuries_and_calendar_year_clamping() {
             date(expected)
         );
     }
+}
+
+#[test]
+fn daily_all_time_buckets_carry_totals_across_a_year_boundary() {
     let result = statistics_buckets(
         AllTime,
         date("2025-01-03"),
@@ -182,10 +193,12 @@ fn leap_days_centuries_and_calendar_year_clamping() {
         &[],
     )
     .unwrap();
-    assert_eq!(result.buckets.len(), 2);
+    assert_eq!(result.grouping, Daily);
+    assert_eq!(result.buckets.len(), 4);
     assert_eq!(result.buckets[0].end_exclusive_unix_ms, date("2025-01-01"));
     assert_eq!(result.buckets[0].values.reading.japanese_occurrences, 2);
     assert_eq!(result.buckets[1].values.reading.japanese_occurrences, 7);
+    assert_eq!(result.buckets[3].values, result.buckets[1].values);
 }
 
 #[test]
@@ -239,7 +252,7 @@ fn filters_preserve_lifetime_origin_and_absolute_lines_with_exact_endpoint_owner
 
 #[test]
 fn monthly_gaps_carry_values_and_earliest_status_can_precede_reading() {
-    let now = date("2024-04-01");
+    let now = date("2025-01-03");
     let result = statistics_buckets(
         AllTime,
         now,
@@ -247,15 +260,61 @@ fn monthly_gaps_carry_values_and_earliest_status_can_precede_reading() {
         &[status(date("2024-01-01"), [4, 0, 0, 0, 0])],
     )
     .unwrap();
-    assert_eq!(result.buckets.len(), 4);
+    assert_eq!(result.grouping, Monthly);
+    assert_eq!(result.buckets.len(), 13);
     assert_eq!(result.start_unix_ms, date("2024-01-01"));
     assert_eq!(result.buckets[0].end_exclusive_unix_ms, date("2024-02-01"));
     assert_eq!(result.buckets[1].end_exclusive_unix_ms, date("2024-03-01"));
     assert_eq!(result.buckets[0].values, result.buckets[1].values);
     assert_eq!(result.buckets[1].values.reading.japanese_occurrences, 0);
     assert_eq!(result.buckets[2].values.reading.japanese_occurrences, 3);
-    assert_eq!(result.buckets[2].values, result.buckets[3].values);
-    assert_eq!(result.buckets[3].values.statuses.new, 4);
+    assert!(result.buckets[3..]
+        .iter()
+        .all(|bucket| bucket.values == result.buckets[2].values));
+    assert_eq!(result.buckets[12].values.statuses.new, 4);
+}
+
+#[test]
+fn all_time_uses_the_finest_grouping_that_fits_52_buckets() {
+    let monday = date("2000-01-03");
+    let january = date("2000-01-01");
+    let first = monday + HOUR / 2;
+    for (grouping, start, boundary, next_grouping) in [
+        (Hourly, monday, monday + 52 * HOUR, Daily),
+        (Daily, monday, monday + 52 * DAY, Weekly),
+        (Weekly, monday, monday + 52 * 7 * DAY, Monthly),
+        (Monthly, january, date("2004-05-01"), Quarterly),
+        (Quarterly, january, date("2013-01-01"), Yearly),
+        (Yearly, january, date("2052-01-01"), Yearly),
+    ] {
+        let readings = [reading(first, 3), reading(boundary, 2)];
+        let statuses = [
+            status(first, [3, 0, 0, 0, 0]),
+            status(boundary, [1, 0, 0, 2, 0]),
+        ];
+        let fits = statistics_buckets(AllTime, boundary - 1, &readings, &statuses).unwrap();
+        assert_eq!(fits.grouping, grouping);
+        assert_eq!(fits.start_unix_ms, start);
+        assert_eq!(fits.end_exclusive_unix_ms, boundary);
+        assert_eq!(fits.opening, Default::default());
+        assert_eq!(fits.buckets.len(), 52);
+        assert!(fits.buckets.iter().all(|bucket| {
+            bucket.values.reading.japanese_occurrences == 3
+                && bucket.values.statuses == statuses[0].counts
+        }));
+
+        let next = statistics_buckets(AllTime, boundary, &readings, &statuses).unwrap();
+        assert_eq!(next.grouping, next_grouping);
+        if grouping == Yearly {
+            assert_eq!(next.buckets.len(), 53);
+        } else {
+            assert!(next.buckets.len() <= 52);
+        }
+        let last = next.buckets.last().unwrap();
+        assert_eq!(last.end_exclusive_unix_ms, boundary + 1);
+        assert_eq!(last.values.reading.japanese_occurrences, 5);
+        assert_eq!(last.values.statuses, statuses[1].counts);
+    }
 }
 
 #[test]
@@ -267,10 +326,41 @@ fn epoch_empty_future_only_and_upper_calendar_limit_are_bounded() {
         assert_eq!(result.buckets[0].end_exclusive_unix_ms, 1);
         assert_eq!(result.buckets[0].values, Default::default());
     }
+    let now = date("2024-03-31") + HOUR / 2;
+    let empty = statistics_buckets(AllTime, now, &[], &[]).unwrap();
+    assert_eq!(empty.grouping, Hourly);
+    assert_eq!(empty.start_unix_ms, date("2024-03-31"));
+    assert_eq!(empty.buckets.len(), 1);
+    assert_eq!(empty.buckets[0].end_exclusive_unix_ms, now + 1);
+    assert_eq!(empty.buckets[0].values, Default::default());
+    assert_eq!(
+        statistics_buckets(
+            AllTime,
+            now,
+            &[reading(now + 1, 1)],
+            &[status(now + 2, [1; 5])]
+        )
+        .unwrap(),
+        empty
+    );
+
+    let weekly = statistics_buckets(AllTime, 52 * DAY, &[reading(0, 1)], &[]).unwrap();
+    assert_eq!(weekly.grouping, Weekly);
+    assert_eq!(weekly.buckets[0].start_unix_ms, 0);
+    assert_eq!(weekly.buckets[0].end_exclusive_unix_ms, 4 * DAY);
+
     let max = 253_402_300_799_999;
     let result = statistics_buckets(AllTime, max, &[reading(max, 1)], &[]).unwrap();
+    assert_eq!(result.grouping, Hourly);
     assert_eq!(result.buckets.len(), 1);
     assert_eq!(result.buckets[0].end_exclusive_unix_ms, max + 1);
+
+    let result = statistics_buckets(AllTime, max, &[reading(0, 1), reading(max, 2)], &[]).unwrap();
+    assert_eq!(result.grouping, Yearly);
+    assert_eq!(result.buckets.len(), 8030);
+    let last = result.buckets.last().unwrap();
+    assert_eq!(last.end_exclusive_unix_ms, max + 1);
+    assert_eq!(last.values.reading.japanese_occurrences, 3);
 }
 
 #[test]
@@ -323,6 +413,7 @@ fn last_week_is_seven_utc_dates_with_lifetime_opening_and_inclusive_cutoff() {
         assert_eq!(result.start_unix_ms, start);
         assert_eq!(result.end_exclusive_unix_ms, now + 1);
         assert_eq!(result.buckets.len(), 7);
+        assert_eq!(result.grouping, Daily);
         assert_eq!(result.opening.reading.japanese_occurrences, 4);
         assert_eq!(result.opening.statuses.new, 1);
         assert_eq!(result.buckets[0].values.reading.japanese_occurrences, 6);
@@ -347,7 +438,6 @@ fn last_week_is_seven_utc_dates_with_lifetime_opening_and_inclusive_cutoff() {
 
 #[test]
 fn today_keeps_a_full_day_across_midnight_with_clipped_utc_hours() {
-    const HOUR: i64 = 3_600_000;
     let midnight = date("2024-03-01");
     let cutoff = midnight + 30 * 60_000 + 123;
     let start = date("2024-02-29") + 30 * 60_000 + 123;
@@ -357,6 +447,7 @@ fn today_keeps_a_full_day_across_midnight_with_clipped_utc_hours() {
     let statuses = std::array::from_fn::<_, 6, _>(|i| status(times[i], [i as u64 + 1, 2, 3, 4, 5]));
     let result = statistics_buckets(Today, cutoff, &reading, &statuses).unwrap();
     assert_eq!(result.timeframe, Today);
+    assert_eq!(result.grouping, Hourly);
     assert_eq!(result.start_unix_ms, start);
     assert_eq!(result.end_exclusive_unix_ms, cutoff + 1);
     assert_eq!(result.end_exclusive_unix_ms - 1 - result.start_unix_ms, DAY);

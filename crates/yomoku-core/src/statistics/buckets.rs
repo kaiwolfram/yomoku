@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 const HOUR_MS: i64 = 3_600_000;
 const DAY_MS: i64 = 24 * HOUR_MS;
+const ALL_TIME_BUCKET_LIMIT: i64 = 52;
 // Last millisecond of Gregorian year 9999. Restrict calendar conversion and
 // allocation independently of the wider durable timestamp representation.
 const MAX_DATE_MS: i64 = 253_402_300_799_999;
@@ -14,14 +15,42 @@ const MAX_DATE_MS: i64 = 253_402_300_799_999;
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 #[repr(C)]
 pub enum StatisticsTimeframe {
-    #[default]
     LastWeek,
     LastMonth,
     LastQuarter,
     LastYear,
+    #[default]
     AllTime,
     // Keep new variants at the end to preserve the wire discriminants.
     Today,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
+#[repr(C)]
+pub enum StatisticsGrouping {
+    Hourly,
+    Daily,
+    Weekly,
+    Monthly,
+    Quarterly,
+    Yearly,
+}
+
+impl StatisticsGrouping {
+    /// Align to the bucket containing `timestamp`, then move ahead by whole buckets.
+    fn boundary(self, timestamp: i64, buckets_ahead: i64) -> i64 {
+        let day = timestamp / DAY_MS;
+        match self {
+            Self::Hourly => (timestamp / HOUR_MS + buckets_ahead) * HOUR_MS,
+            Self::Daily => (day + buckets_ahead) * DAY_MS,
+            // 1970-01-01 was Thursday, index 3 when Monday is zero.
+            Self::Weekly => (day - (day + 3).rem_euclid(7) + 7 * buckets_ahead) * DAY_MS,
+            Self::Monthly => Date::from_day(day).month_group_boundary(1, buckets_ahead),
+            Self::Quarterly => Date::from_day(day).month_group_boundary(3, buckets_ahead),
+            Self::Yearly => Date::from_day(day).month_group_boundary(12, buckets_ahead),
+        }
+    }
 }
 
 /// Completed analyzed reading at one timestamp, with repeated occurrences retained.
@@ -52,6 +81,7 @@ pub struct StatisticsBucket {
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 pub struct StatisticsBuckets {
     pub timeframe: StatisticsTimeframe,
+    pub grouping: StatisticsGrouping,
     pub start_unix_ms: i64,
     pub end_exclusive_unix_ms: i64,
     /// Lifetime state immediately before the visible range; never reset to zero
@@ -71,15 +101,16 @@ impl std::fmt::Display for InvalidStatisticsHistory {
 
 impl std::error::Error for InvalidStatisticsHistory {}
 
-/// UTC-aligned hourly, daily, Monday-start weekly, or monthly end-of-bucket
-/// values. Today starts 24 hours before the supplied instant. Last week starts
-/// six UTC dates earlier, and the other finite ranges start one, three, or
-/// twelve calendar months earlier, clamping the day to the target month.
-/// All time starts at the earliest visible event's month (the current month
-/// when empty). Include the supplied instant, exclude later events, and fill
-/// gaps. Timestamps must be nonnegative and at most year 9999; both timelines
-/// must be strictly chronological. Reading values are increments per timestamp;
-/// status values are absolute validated replay results.
+/// UTC-aligned end-of-bucket values. Today starts 24 hours before the supplied
+/// instant. Last week starts six UTC dates earlier, and the other finite ranges
+/// start one, three, or twelve calendar months earlier, clamping the day to the
+/// target month. All time starts at the bucket containing the earliest visible
+/// event (the current hour when empty) and uses the finest grouping that fits
+/// within 52 buckets, falling back to yearly for longer histories.
+/// Include the supplied instant, exclude later events, and fill gaps. Timestamps
+/// must be nonnegative and at most year 9999; both timelines must be strictly
+/// chronological. Reading values are increments per timestamp; status values
+/// are absolute validated replay results.
 pub fn statistics_buckets(
     timeframe: StatisticsTimeframe,
     as_of_unix_ms: i64,
@@ -94,13 +125,17 @@ pub fn statistics_buckets(
         as_of_unix_ms,
         statuses.iter().map(|p| p.occurred_at_unix_ms),
     )?;
-    let today = Date::from_day(as_of_unix_ms / DAY_MS);
-    let start = match timeframe {
-        StatisticsTimeframe::Today => as_of_unix_ms - DAY_MS,
-        StatisticsTimeframe::LastWeek => (as_of_unix_ms / DAY_MS - 6) * DAY_MS,
-        StatisticsTimeframe::LastMonth => today.months_before(1).day_number() * DAY_MS,
-        StatisticsTimeframe::LastQuarter => today.months_before(3).day_number() * DAY_MS,
-        StatisticsTimeframe::LastYear => today.months_before(12).day_number() * DAY_MS,
+    use StatisticsGrouping::{Daily, Hourly, Monthly, Quarterly, Weekly, Yearly};
+
+    let end = as_of_unix_ms + 1;
+    let day = as_of_unix_ms / DAY_MS;
+    let calendar_start = |months| Date::from_day(day).months_before(months).day_number() * DAY_MS;
+    let (start, grouping) = match timeframe {
+        StatisticsTimeframe::Today => (as_of_unix_ms - DAY_MS, Hourly),
+        StatisticsTimeframe::LastWeek => ((day - 6) * DAY_MS, Daily),
+        StatisticsTimeframe::LastMonth => (calendar_start(1), Daily),
+        StatisticsTimeframe::LastQuarter => (calendar_start(3), Weekly),
+        StatisticsTimeframe::LastYear => (calendar_start(12), Weekly),
         StatisticsTimeframe::AllTime => {
             let first = reading
                 .first()
@@ -110,16 +145,14 @@ pub fn statistics_buckets(
                 .min()
                 .unwrap_or(as_of_unix_ms)
                 .min(as_of_unix_ms);
-            Date {
-                day: 1,
-                ..Date::from_day(first / DAY_MS)
-            }
-            .day_number()
-                * DAY_MS
+            let grouping = [Hourly, Daily, Weekly, Monthly, Quarterly]
+                .into_iter()
+                .find(|grouping| grouping.boundary(first, ALL_TIME_BUCKET_LIMIT) >= end)
+                .unwrap_or(Yearly);
+            (grouping.boundary(first, 0), grouping)
         }
-    }
-    .max(0);
-    let end = as_of_unix_ms + 1;
+    };
+    let start = start.max(0);
     let mut reading = reading.iter().peekable();
     let mut statuses = statuses.iter().peekable();
     let mut values = StatisticsValues::default();
@@ -148,17 +181,7 @@ pub fn statistics_buckets(
     let mut buckets = Vec::new();
     let mut cursor = start;
     while cursor < end {
-        let day = cursor / DAY_MS;
-        let boundary = match timeframe {
-            StatisticsTimeframe::Today => (cursor / HOUR_MS + 1) * HOUR_MS,
-            StatisticsTimeframe::LastWeek | StatisticsTimeframe::LastMonth => (day + 1) * DAY_MS,
-            StatisticsTimeframe::LastQuarter | StatisticsTimeframe::LastYear => {
-                // 1970-01-01 was Thursday, index 3 when Monday is zero.
-                (day + 7 - (day + 3).rem_euclid(7)) * DAY_MS
-            }
-            StatisticsTimeframe::AllTime => Date::from_day(day).next_month().day_number() * DAY_MS,
-        }
-        .min(end);
+        let boundary = grouping.boundary(cursor, 1).min(end);
         buckets.push(StatisticsBucket {
             start_unix_ms: cursor,
             end_exclusive_unix_ms: boundary,
@@ -168,6 +191,7 @@ pub fn statistics_buckets(
     }
     Ok(StatisticsBuckets {
         timeframe,
+        grouping,
         start_unix_ms: start,
         end_exclusive_unix_ms: end,
         opening,
@@ -254,12 +278,15 @@ impl Date {
         date
     }
 
-    fn next_month(self) -> Self {
+    fn month_group_boundary(self, months_per_bucket: i64, buckets_ahead: i64) -> i64 {
+        let month = ((self.month - 1) / months_per_bucket + buckets_ahead) * months_per_bucket;
         Self {
-            year: self.year + i64::from(self.month == 12),
-            month: self.month % 12 + 1,
+            year: self.year + month / 12,
+            month: month % 12 + 1,
             day: 1,
         }
+        .day_number()
+            * DAY_MS
     }
 }
 

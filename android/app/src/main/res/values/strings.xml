@@ -92,6 +92,8 @@
     <string name="statistics_daily">Daily · UTC · lifetime values</string>
     <string name="statistics_weekly">Weekly · UTC · lifetime values</string>
     <string name="statistics_monthly">Monthly · UTC · lifetime values</string>
+    <string name="statistics_quarterly">Quarterly · UTC · lifetime values</string>
+    <string name="statistics_yearly">Yearly · UTC · lifetime values</string>
     <string name="statistics_range">%1$s – %2$s (UTC)</string>
     <string name="statistics_loading">Loading statistics…</string>
     <string name="statistics_error">Statistics could not be loaded.</string>

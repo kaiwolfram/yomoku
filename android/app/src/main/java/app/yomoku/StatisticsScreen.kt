@@ -72,8 +72,9 @@ internal fun StatisticsScreen(
                         )
                     },
                 )
+                val grouping = data?.grouping ?: state.timeframe.fixedGrouping()
                 Text(
-                    stringResource((data?.timeframe ?: state.timeframe).grouping()),
+                    grouping?.let { stringResource(it.label()) }.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -93,8 +94,8 @@ internal fun StatisticsScreen(
                 }
             }
         if (data != null && state.error == null) {
-            val startLabel = statisticsEndpoint(data.startUnixMs, data.timeframe)
-            val endLabel = statisticsEndpoint(data.endExclusiveUnixMs - 1, data.timeframe)
+            val startLabel = statisticsEndpoint(data.startUnixMs, data.grouping)
+            val endLabel = statisticsEndpoint(data.endExclusiveUnixMs - 1, data.grouping)
             item(key = "range") {
                 Text(stringResource(R.string.statistics_range, startLabel, endLabel))
             }
@@ -220,12 +221,22 @@ private fun StatisticsPlot(
     }
 }
 
-private fun StatisticsTimeframe.grouping(): Int =
+private fun StatisticsTimeframe.fixedGrouping(): StatisticsGrouping? =
     when (this) {
-        StatisticsTimeframe.TODAY -> R.string.statistics_hourly
+        StatisticsTimeframe.TODAY -> StatisticsGrouping.HOURLY
         StatisticsTimeframe.LASTWEEK,
-        StatisticsTimeframe.LASTMONTH -> R.string.statistics_daily
+        StatisticsTimeframe.LASTMONTH -> StatisticsGrouping.DAILY
         StatisticsTimeframe.LASTQUARTER,
-        StatisticsTimeframe.LASTYEAR -> R.string.statistics_weekly
-        StatisticsTimeframe.ALLTIME -> R.string.statistics_monthly
+        StatisticsTimeframe.LASTYEAR -> StatisticsGrouping.WEEKLY
+        StatisticsTimeframe.ALLTIME -> null
+    }
+
+private fun StatisticsGrouping.label(): Int =
+    when (this) {
+        StatisticsGrouping.HOURLY -> R.string.statistics_hourly
+        StatisticsGrouping.DAILY -> R.string.statistics_daily
+        StatisticsGrouping.WEEKLY -> R.string.statistics_weekly
+        StatisticsGrouping.MONTHLY -> R.string.statistics_monthly
+        StatisticsGrouping.QUARTERLY -> R.string.statistics_quarterly
+        StatisticsGrouping.YEARLY -> R.string.statistics_yearly
     }
