@@ -208,7 +208,10 @@ class EffectiveReaderWordsTest {
                         ),
                     ),
                     listOf(
-                        WordFormMatch("猫", listOf(WordMatch(ReadingMatch(0UL, 0UL), listOf(0UL))))
+                        WordFormMatch(
+                            "猫",
+                            listOf(WordMatch(ReadingMatch(0UL, 0UL), listOf(0UL), false)),
+                        )
                     ),
                 )
             frame.value =

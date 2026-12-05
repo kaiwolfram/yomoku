@@ -460,6 +460,59 @@ fn assert_oku_order(candidates: &DictionaryCandidates) {
 
 #[test]
 #[ignore = "requires pinned Sudachi Full and word dictionaries; run tools/test-sudachi.sh"]
+fn hibiki_ranks_echo_before_commotion_in_reader_parts_and_vocabulary() {
+    let assert_hibiki = |candidates: &DictionaryCandidates| {
+        assert_eq!(candidates.surface, "響き");
+        let glosses: Vec<_> = candidates
+            .words
+            .iter()
+            .take(2)
+            .map(|word| {
+                let pair = &word.forms[0].matches[0];
+                (
+                    word.entry.senses[pair.sense_indices[0]].glosses[0]
+                        .text
+                        .as_str(),
+                    pair.high_priority,
+                )
+            })
+            .collect();
+        assert_eq!(glosses, [("echo", true), ("commotion", false)]);
+    };
+    let database = Database::new();
+    let (router, _lifecycle) = real_router(database.path());
+    let id = dispatch_with_timeout(
+        &router,
+        Event::CreatePaste("鐘の響き。声が響き渡る。".into()),
+        Duration::from_secs(90),
+    )
+    .import_summary
+    .unwrap()
+    .document_id;
+    let page = reader_page(&router, id);
+    let word = tap_word(&router, &page, "響き");
+    let vocabulary_id = word.token.vocabulary.as_ref().unwrap().id;
+    assert_hibiki(&word.candidates);
+    router.update(Event::DismissReaderWord, |_| {});
+
+    let compound = tap_word(&router, &page, "響き渡る");
+    let part = choose_part(&router, &compound, Some("響き"));
+    assert_hibiki(&part.candidates);
+    let whole = choose_part(&router, &part, None);
+    assert_eq!(whole.candidates, compound.candidates);
+    router.update(Event::DismissReaderWord, |_| {});
+
+    router.update(
+        Event::SelectDestination(yomoku_core::app::Destination::Vocabulary),
+        |_| {},
+    );
+    dispatch(&router, Event::LoadVocabulary);
+    let view = settled(&router, Event::OpenVocabularyWord(vocabulary_id));
+    assert_hibiki(view.vocabulary.word.unwrap().candidates.as_ref().unwrap());
+}
+
+#[test]
+#[ignore = "requires pinned Sudachi Full and word dictionaries; run tools/test-sudachi.sh"]
 fn particle_expressions_and_decimal_counters_keep_complete_spans_and_matching_parts() {
     let database = Database::new();
     let (router, _lifecycle) = real_router(database.path());

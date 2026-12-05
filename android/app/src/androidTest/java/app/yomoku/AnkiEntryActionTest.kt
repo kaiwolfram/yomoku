@@ -100,7 +100,7 @@ class AnkiEntryActionTest {
                 listOf(Spelling("生", emptyList(), listOf("spec1"))),
                 listOf(
                     Reading("せい", false, emptyList(), emptyList(), listOf("spec1")),
-                    Reading("なま", false, emptyList(), emptyList(), emptyList()),
+                    Reading("なま", false, emptyList(), emptyList(), listOf("spec1")),
                 ),
                 listOf(
                     Sense(
@@ -120,7 +120,8 @@ class AnkiEntryActionTest {
             )
         val first = ReadingMatch(0UL, 0UL)
         val second = ReadingMatch(0UL, 1UL)
-        val matches = listOf(WordMatch(first, listOf(0UL)), WordMatch(second, listOf(0UL)))
+        val matches =
+            listOf(WordMatch(first, listOf(0UL), true), WordMatch(second, listOf(0UL), false))
         val candidates =
             DictionaryCandidates(
                 "生",

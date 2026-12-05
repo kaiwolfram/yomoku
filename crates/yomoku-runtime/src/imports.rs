@@ -167,6 +167,7 @@ impl Imports {
         candidates: &mut DictionaryCandidates,
         context: Option<&DictionaryPartContext>,
     ) {
+        candidates.rank_word_frequency();
         let Some(base) = candidates
             .dictionary_form
             .clone()

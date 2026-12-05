@@ -81,110 +81,82 @@ internal fun ReaderDictionary(
     if (candidates.words.isEmpty() && candidates.names.isEmpty()) {
         Text(stringResource(R.string.word_no_match), Modifier.testTag("word_no_match"))
     }
-    if (candidates.words.isNotEmpty()) {
-        for (candidate in candidates.words) {
-            HorizontalDivider()
-            val pairs = candidate.forms.flatMap { it.matches }.map { it.reading }.distinct()
-            for (pair in pairs) {
-                val key = AnkiEntryKey.Word(candidate.entryId, pair)
-                DictionaryHeadword(
-                    candidate.entry.kanji,
-                    candidate.entry.readings,
-                    pair,
-                    dictionaryHighPriority(candidate.entry.kanji, candidate.entry.readings, pair),
-                    action = { action(key) },
-                )
-                notice(key)
-            }
-            var number = 0
-            for ((index, sense) in candidate.entry.senses.withIndex()) {
-                val readings = applicableSenseReadings(candidate, index)
-                if (readings.isEmpty()) continue
-                number++
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.testTag("word_sense_${candidate.entryId}_$index"),
-                ) {
-                    if (
-                        candidate.entry.senses
-                            .mapIndexed { i, _ -> applicableSenseReadings(candidate, i) }
-                            .distinct()
-                            .size > 1
-                    ) {
-                        Text(
-                            readings.joinToString("、"),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                    }
-                    val labels =
-                        (sense.pos.map(::compactPartOfSpeech) +
-                                sense.field +
-                                sense.misc +
-                                sense.dial)
-                            .distinct()
-                    if (labels.isNotEmpty()) {
-                        Text(
-                            labels.joinToString(" · "),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                    Text(
-                        "$number. ${sense.glosses.joinToString("; ", transform = ::translationText)}"
-                    )
-                    for (note in sense.sInf) Text(note, style = MaterialTheme.typography.bodySmall)
-                }
-            }
+    for (candidate in candidates.words) {
+        HorizontalDivider()
+        val matches = candidate.forms.flatMap { it.matches }.distinctBy { it.reading }
+        for (match in matches) {
+            val key = AnkiEntryKey.Word(candidate.entryId, match.reading)
+            DictionaryHeadword(
+                candidate.entry.kanji,
+                candidate.entry.readings,
+                match.reading,
+                match.highPriority,
+                action = { action(key) },
+            )
+            notice(key)
+        }
+        val senseReadings =
+            candidate.entry.senses.indices.map { applicableSenseReadings(candidate, it) }
+        val showSenseReadings = senseReadings.distinct().size > 1
+        var number = 0
+        for ((index, sense) in candidate.entry.senses.withIndex()) {
+            val readings = senseReadings[index]
+            if (readings.isEmpty()) continue
+            number++
+            DictionaryDefinition(
+                number,
+                (sense.pos.map(::compactPartOfSpeech) + sense.field + sense.misc + sense.dial)
+                    .distinct(),
+                sense.glosses,
+                Modifier.testTag("word_sense_${candidate.entryId}_$index"),
+                readings = if (showSenseReadings) readings else emptyList(),
+                notes = sense.sInf,
+            )
         }
     }
-    if (candidates.names.isNotEmpty()) {
-        Text(
-            stringResource(R.string.word_names),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.testTag("word_names"),
-        )
-        for (candidate in candidates.names) {
-            HorizontalDivider()
-            for (pair in candidate.forms.flatMap { it.matches }.distinct()) {
-                val key = AnkiEntryKey.Name(candidate.entryId, pair)
-                DictionaryHeadword(
-                    candidate.entry.kanji,
-                    candidate.entry.readings,
-                    pair,
-                    false,
-                    action = { action(key) },
-                )
-                notice(key)
-            }
-            for ((index, group) in candidate.entry.names.withIndex()) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.testTag("word_name_${candidate.entryId}_$index"),
-                ) {
-                    if (group.nameType.isNotEmpty()) {
-                        Text(
-                            group.nameType.joinToString(" · "),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                    Text(group.translations.joinToString("; ", transform = ::translationText))
-                }
-            }
+    for (candidate in candidates.names) {
+        HorizontalDivider()
+        for (pair in candidate.forms.flatMap { it.matches }.distinct()) {
+            val key = AnkiEntryKey.Name(candidate.entryId, pair)
+            DictionaryHeadword(
+                candidate.entry.kanji,
+                candidate.entry.readings,
+                pair,
+                false,
+                action = { action(key) },
+            )
+            notice(key)
+        }
+        for ((index, group) in candidate.entry.names.withIndex()) {
+            DictionaryDefinition(
+                index + 1,
+                group.nameType,
+                group.translations,
+                Modifier.testTag("word_name_${candidate.entryId}_$index"),
+            )
         }
     }
 }
 
-/** Match Yomitan's JMdict importer: priority belongs to the selected pair. */
-internal fun dictionaryHighPriority(
-    kanji: List<Spelling>,
-    readings: List<Reading>,
-    pair: ReadingMatch,
-): Boolean {
-    val priority = setOf("ichi1", "news1", "gai1", "spec1", "spec2")
-    val readingTags = readings[pair.readingIndex.toInt()].rePri
-    val tags =
-        pair.spellingIndex?.let { kanji[it.toInt()].kePri.intersect(readingTags.toSet()) }
-            ?: readingTags
-    return tags.any { it in priority }
+@Composable
+private fun DictionaryDefinition(
+    number: Int,
+    labels: List<String>,
+    translations: List<Translation>,
+    modifier: Modifier,
+    readings: List<String> = emptyList(),
+    notes: List<String> = emptyList(),
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (readings.isNotEmpty()) {
+            Text(readings.joinToString("、"), style = MaterialTheme.typography.titleSmall)
+        }
+        if (labels.isNotEmpty()) {
+            Text(labels.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
+        }
+        Text("$number. ${translations.joinToString("; ", transform = ::translationText)}")
+        for (note in notes) Text(note, style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @Composable

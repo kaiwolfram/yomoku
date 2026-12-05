@@ -1,4 +1,7 @@
-use yomoku_core::dictionary::{Reading, Sense, Spelling, Translation, WordEntry};
+use yomoku_core::dictionary::{
+    DictionaryCandidates, Reading, Sense, Spelling, Translation, WordCandidate, WordEntry,
+    WordFormMatch,
+};
 
 fn spelling(text: &str) -> Spelling {
     Spelling {
@@ -54,6 +57,31 @@ fn entry() -> WordEntry {
             sense(&[], &["テスト"]),
         ],
     }
+}
+
+fn with_priority(spelling_tags: &[&str], reading_tags: &[&str]) -> WordEntry {
+    let mut entry = entry();
+    entry.kanji[0].ke_pri = spelling_tags.iter().map(|tag| (*tag).into()).collect();
+    entry.readings[0].re_pri = reading_tags.iter().map(|tag| (*tag).into()).collect();
+    entry
+}
+
+fn candidate(entry_id: i64, entry: WordEntry, forms: &[&str]) -> WordCandidate {
+    WordCandidate {
+        entry_id,
+        forms: forms
+            .iter()
+            .map(|&form| WordFormMatch {
+                form: form.into(),
+                matches: entry.matches(form),
+            })
+            .collect(),
+        entry,
+    }
+}
+
+fn word_ids(candidates: &DictionaryCandidates) -> Vec<i64> {
+    candidates.words.iter().map(|word| word.entry_id).collect()
 }
 
 #[test]
@@ -122,25 +150,83 @@ fn impossible_sense_pair_is_not_displayable_and_ambiguous_form_is_not_duplicated
 }
 
 #[test]
-fn verb_ranking_keeps_exact_surface_first_and_uses_only_applicable_base_senses() {
-    use yomoku_core::dictionary::{DictionaryCandidates, WordCandidate, WordFormMatch};
+fn star_requires_a_qualifying_tag_on_the_matched_pair() {
+    for tag in ["ichi1", "news1", "gai1", "spec1", "spec2"] {
+        let mut entry = with_priority(&[tag], &[tag]);
+        assert!(entry.matches("試験語")[0].high_priority, "{tag}");
+        entry.readings[2].re_pri = vec![tag.into()];
+        assert!(entry.matches("テスト")[0].high_priority, "{tag}");
+    }
+    for tag in ["news2", "ichi2", "gai2", "nf01", "unknown"] {
+        let entry = with_priority(&[tag], &[tag]);
+        assert!(!entry.matches("試験語")[0].high_priority, "{tag}");
+    }
+    let mut entry = with_priority(&["ichi1"], &["news1"]);
+    entry.kanji[1].ke_pri = vec!["news1".into()];
+    assert!(!entry.matches("試験語")[0].high_priority);
+    assert!(!entry.matches("試験語")[1].high_priority);
+}
 
+#[test]
+fn frequency_uses_the_best_licensed_pair_then_star_and_entry_id() {
+    let surface = "試験語";
+    let base = "テスト";
+    let word = |id, entry| candidate(id, entry, &[surface]);
+    let mut multiple_pairs = with_priority(&["nf10", "nf02"], &["nf10"]);
+    multiple_pairs.readings[1].re_pri = vec!["nf02".into()];
+    let mut unrelated = with_priority(&["nf01", "nf1"], &["nf1"]);
+    unrelated.kanji[1].ke_pri = vec!["nf01".into(), "spec1".into()];
+    unrelated.readings[0].re_pri.push("spec1".into());
+    unrelated.readings[2].re_pri = vec!["nf01".into(), "spec1".into()];
+    let tags = |tags: &[&str]| with_priority(tags, tags);
+    let mut candidates = DictionaryCandidates {
+        surface: surface.into(),
+        dictionary_form: Some(base.into()),
+        words: vec![
+            word(6, tags(&["nf03"])),
+            word(2, entry()),
+            word(7, tags(&["nf03", "news1"])),
+            word(4, tags(&["nf03"])),
+            candidate(1, unrelated, &[surface, base]),
+            word(8, multiple_pairs),
+            word(3, tags(&["spec1"])),
+            candidate(9, tags(&[]), &[base]),
+        ],
+        names: vec![],
+    };
+    candidates.rank_word_frequency();
+    assert_eq!(word_ids(&candidates), [8, 7, 4, 6, 3, 1, 2, 9]);
+    assert!(candidates.words[5].forms[1].matches[0].high_priority);
+}
+
+#[test]
+fn frequency_uses_reading_tags_for_kana_only_pairs_and_excludes_inapplicable_senses() {
+    let form = "しけんご";
+    let mut restricted = with_priority(&["nf01"], &["nf01"]);
+    restricted.readings[0].re_restr.clear();
+    restricted.senses = vec![sense(&["試験語𠮷"], &[])];
+    let mut kana_only = with_priority(&[], &["nf02"]);
+    kana_only.readings[0].no_kanji = true;
+    let mut candidates = DictionaryCandidates {
+        surface: form.into(),
+        dictionary_form: None,
+        words: vec![
+            candidate(1, restricted, &[form]),
+            candidate(2, kana_only, &[form]),
+        ],
+        names: vec![],
+    };
+    candidates.rank_word_frequency();
+    assert_eq!(word_ids(&candidates), [2, 1]);
+}
+
+#[test]
+fn verb_ranking_keeps_exact_surface_first_and_uses_only_applicable_base_senses() {
     let surface = "試験語𠮷";
     let base = "試験語";
-    let candidate = |entry_id, entry: WordEntry, forms: &[&str]| WordCandidate {
-        entry_id,
-        forms: forms
-            .iter()
-            .map(|&form| WordFormMatch {
-                form: form.into(),
-                matches: entry.matches(form),
-            })
-            .collect(),
-        entry,
-    };
-    let mut restricted = entry();
+    let mut restricted = with_priority(&["nf01"], &["nf01"]);
     restricted.senses[2].pos = vec!["Ichidan verb".into()];
-    let mut verb = entry();
+    let mut verb = with_priority(&["nf48"], &["nf48"]);
     verb.senses[0].pos = vec!["Ichidan verb".into()];
     let mut candidates = DictionaryCandidates {
         surface: surface.into(),
@@ -149,19 +235,14 @@ fn verb_ranking_keeps_exact_surface_first_and_uses_only_applicable_base_senses()
             candidate(4, entry(), &[surface, base]),
             candidate(1, restricted, &[base]),
             candidate(2, verb, &[base]),
-            candidate(3, entry(), &[base]),
+            candidate(3, with_priority(&["nf02"], &["nf02"]), &[base]),
         ],
         names: vec![],
     };
+    candidates.rank_word_frequency();
+    assert_eq!(word_ids(&candidates), [4, 1, 3, 2]);
     candidates.prefer_verb_base(base);
-    assert_eq!(
-        candidates
-            .words
-            .iter()
-            .map(|word| word.entry_id)
-            .collect::<Vec<_>>(),
-        [4, 2, 1, 3]
-    );
+    assert_eq!(word_ids(&candidates), [4, 2, 1, 3]);
 }
 
 #[test]

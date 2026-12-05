@@ -241,6 +241,7 @@ pub struct ReadingMatch {
 pub struct WordMatch {
     pub reading: ReadingMatch,
     pub sense_indices: Vec<usize>,
+    pub high_priority: bool,
 }
 
 /// Select every spelling/reading pair licensed by an exact written OR kana form.
@@ -277,6 +278,15 @@ pub fn matching_readings(
 }
 
 impl WordEntry {
+    fn priority_tags(&self, pair: ReadingMatch) -> impl Iterator<Item = &str> {
+        let spelling = pair.spelling_index.map(|index| &self.kanji[index]);
+        self.readings[pair.reading_index]
+            .re_pri
+            .iter()
+            .filter(move |tag| spelling.is_none_or(|spelling| spelling.ke_pri.contains(tag)))
+            .map(String::as_str)
+    }
+
     /// Keep senses in source order, applying BOTH spelling and reading limits.
     /// Empty-sense pairs are omitted; callers display only these selected senses,
     /// never the entire unfiltered candidate payload.
@@ -300,6 +310,9 @@ impl WordEntry {
                 (!sense_indices.is_empty()).then_some(WordMatch {
                     reading,
                     sense_indices,
+                    high_priority: self
+                        .priority_tags(reading)
+                        .any(|tag| matches!(tag, "ichi1" | "news1" | "gai1" | "spec1" | "spec2")),
                 })
             })
             .collect()
@@ -350,8 +363,32 @@ pub struct DictionaryCandidates {
 }
 
 impl DictionaryCandidates {
+    /// The index groups entries by their first query form and retains later
+    /// forms for display. Only the first form contributes to ranking.
+    pub fn rank_word_frequency(&mut self) {
+        for words in self.words.chunk_by_mut(|left, right| {
+            left.forms.first().map(|form| &form.form) == right.forms.first().map(|form| &form.form)
+        }) {
+            words.sort_by_cached_key(|word| {
+                let pairs = word
+                    .forms
+                    .first()
+                    .map_or(&[][..], |form| form.matches.as_slice());
+                let frequency = pairs
+                    .iter()
+                    .flat_map(|pair| word.entry.priority_tags(pair.reading))
+                    .filter_map(frequency_rank)
+                    .min()
+                    .unwrap_or(u8::MAX);
+                let starred = pairs.iter().any(|pair| pair.high_priority);
+                (frequency, !starred, word.entry_id)
+            });
+        }
+    }
+
     /// Keep exact-surface matches first. Within base matches, prefer entries
-    /// with a verb sense licensed by that spelling or reading.
+    /// with a verb sense licensed by that spelling or reading. Keep frequency
+    /// order within each group.
     pub fn prefer_verb_base(&mut self, base: &str) {
         self.words.sort_by_key(|word| {
             if word.forms.iter().any(|form| form.form == self.surface) {
@@ -369,6 +406,15 @@ impl DictionaryCandidates {
                 2
             }
         });
+    }
+}
+
+fn frequency_rank(tag: &str) -> Option<u8> {
+    match tag.as_bytes() {
+        [b'n', b'f', tens @ b'0'..=b'9', ones @ b'0'..=b'9'] => {
+            Some((tens - b'0') * 10 + (ones - b'0'))
+        }
+        _ => None,
     }
 }
 

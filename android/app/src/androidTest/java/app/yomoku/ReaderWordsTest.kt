@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -339,8 +340,30 @@ class ReaderWordsTest {
         }
     }
 
+    private fun assertNamesFollowWords(candidates: DictionaryCandidates) {
+        compose.onNodeWithText("JMnedict · Names").assertDoesNotExist()
+        val word =
+            compose
+                .onAllNodes(
+                    SemanticsMatcher("word sense") {
+                        it.config
+                            .getOrNull(SemanticsProperties.TestTag)
+                            ?.startsWith("word_sense_") == true
+                    }
+                )
+                .fetchSemanticsNodes()
+                .last()
+        val firstName = candidates.names.first()
+        val name = compose.onNodeWithTag("word_name_${firstName.entryId}_0")
+        assertTrue(word.positionInRoot.y < name.fetchSemanticsNode().positionInRoot.y)
+        val definition = firstName.entry.names.first()
+        compose
+            .onNodeWithText("1. ${definition.translations.first().text}", substring = true)
+            .assertExists()
+    }
+
     @Test
-    fun dictionaryShowsSeparateWordsNamesAndLifetimeCountsAndDismissesOnInvalidation() {
+    fun dictionaryShowsWordsThenNamesAndLifetimeCountsAndDismissesOnInvalidation() {
         val id = openDocument()
         val original = core().view.reader!!
         database().use { db ->
@@ -365,7 +388,8 @@ class ReaderWordsTest {
                 .onNodeWithTag("word_encountered")
                 .assertTextEquals(seenHistory((encountered + 1).toULong(), details.lastSeenUnixMs))
             assertDictionaryEntries(compose)
-            compose.onNodeWithTag("word_names").performScrollTo().assertIsDisplayed()
+            assertNamesFollowWords(details.candidates)
+            compose.onAllNodesWithContentDescription("High priority entry").assertCountEquals(1)
             for (candidate in details.candidates.words) {
                 for (index in candidate.entry.senses.indices) {
                     val node = compose.onNodeWithTag("word_sense_${candidate.entryId}_$index")
@@ -489,7 +513,7 @@ class ReaderWordsTest {
             compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
             tapSurface("東京")
             assertDictionaryEntries(compose)
-            compose.onNodeWithTag("word_names").assertExists()
+            assertNamesFollowWords(session.view.effectiveReaderWord!!.details!!.candidates)
         } finally {
             release.countDown()
             compose.runOnUiThread {
