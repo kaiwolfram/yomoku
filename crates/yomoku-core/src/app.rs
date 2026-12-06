@@ -839,7 +839,14 @@ impl App for Yomoku {
                 model.clear_reader_word();
             }
             Event::DismissReaderWord => model.clear_reader_word(),
-            Event::CloseSettings => model.settings_open = false,
+            Event::CloseSettings => {
+                if std::mem::take(&mut model.settings_open)
+                    && model.statistics_visible()
+                    && model.statistics.timeframe == crate::statistics::StatisticsTimeframe::Today
+                {
+                    model.invalidate_statistics();
+                }
+            }
             Event::DismissImportSummary => {
                 model.import_summary = None;
                 model.file_import_error = None;

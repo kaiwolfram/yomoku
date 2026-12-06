@@ -97,7 +97,9 @@ internal fun verifyStatisticsBridge() {
             }
             dispatch(bridge, Event.OpenSettings)
             check(ViewModel.bincodeDeserialize(bridge.view()).statistics.data == retained)
-            dispatch(bridge, Event.CloseSettings)
+            val returned = dispatch(bridge, Event.CloseSettings)
+            check(returned.statistics.query == null)
+            check(returned.statistics.data == null)
             dispatch(bridge, Event.SelectDestination(Destination.LIBRARY))
             dispatch(bridge, Event.RequestDocumentDeletion(id))
             dispatch(bridge, Event.ConfirmDocumentDeletion(id), 1)

@@ -298,34 +298,39 @@ fn return_refreshes_external_mutations_and_invalidates_an_inflight_old_cutoff() 
 }
 
 #[test]
-fn selecting_statistics_from_settings_loads_today_with_a_fresh_cutoff() {
+fn returning_to_statistics_from_settings_loads_today_with_a_fresh_cutoff() {
     for core in cores() {
         enter(&core);
-        let original = query(Timeframe::Today, NOW);
+        let mut current = query(Timeframe::Today, NOW);
         let mut effects = core.process_event(Event::SetStatisticsTimeframe {
-            timeframe: original.timeframe,
-            as_of_unix_ms: original.as_of_unix_ms,
+            timeframe: current.timeframe,
+            as_of_unix_ms: current.as_of_unix_ms,
         });
-        resolve(&core, &mut effects, loaded(original));
+        resolve(&core, &mut effects, loaded(current));
 
-        core.process_event(Event::OpenSettings);
-        assert!(core.view().settings_open);
-        assert_eq!(core.view().statistics.query, Some(original));
-        enter(&core);
-        assert!(!core.view().settings_open);
-        assert_eq!(core.view().statistics.query, None);
-        assert_eq!(core.view().statistics.timeframe, Timeframe::Today);
+        for return_event in [
+            Event::SelectDestination(Destination::Statistics),
+            Event::CloseSettings,
+        ] {
+            core.process_event(Event::OpenSettings);
+            assert!(core.view().settings_open);
+            assert_eq!(core.view().statistics.query, Some(current));
+            core.process_event(return_event);
+            assert!(!core.view().settings_open);
+            assert_eq!(core.view().statistics.query, None);
+            assert_eq!(core.view().statistics.timeframe, Timeframe::Today);
 
-        let fresh = query(Timeframe::Today, NOW + 100);
-        let mut effects = core.process_event(Event::LoadStatistics {
-            as_of_unix_ms: fresh.as_of_unix_ms,
-        });
-        assert_eq!(
-            operation(&effects),
-            Some(&StorageOperation::LoadStatistics(fresh))
-        );
-        resolve(&core, &mut effects, loaded(fresh));
-        assert_eq!(core.view().statistics.query, Some(fresh));
+            current = query(Timeframe::Today, current.as_of_unix_ms + 100);
+            let mut effects = core.process_event(Event::LoadStatistics {
+                as_of_unix_ms: current.as_of_unix_ms,
+            });
+            assert_eq!(
+                operation(&effects),
+                Some(&StorageOperation::LoadStatistics(current))
+            );
+            resolve(&core, &mut effects, loaded(current));
+            assert_eq!(core.view().statistics.query, Some(current));
+        }
     }
 }
 

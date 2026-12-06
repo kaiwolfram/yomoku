@@ -40,8 +40,7 @@ internal fun StatisticsScreen(
     modifier: Modifier = Modifier,
 ) {
     val state = view.statistics
-    // Reuse a retained cutoff across Settings/recreation. Capture now only for
-    // an invalidated/first query, never on busy/error render callbacks.
+    // Capture a new cutoff only when there is no retained query.
     val asOf =
         remember(sessionKey, state.query) { state.query?.asOfUnixMs ?: System.currentTimeMillis() }
     LaunchedEffect(sessionKey, view.storageBusy, state.query) {
@@ -72,7 +71,10 @@ internal fun StatisticsScreen(
                         )
                     },
                 )
-                val grouping = data?.grouping ?: state.timeframe.fixedGrouping()
+                val grouping =
+                    state.timeframe.fixedGrouping()
+                        ?: data?.takeIf { it.timeframe == state.timeframe }?.grouping
+                // Reserve the caption line while an All time query is loading.
                 Text(
                     grouping?.let { stringResource(it.label()) }.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
