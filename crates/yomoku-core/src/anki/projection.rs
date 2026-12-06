@@ -2,7 +2,9 @@
 
 use super::AnkiNote;
 use crate::{
-    dictionary::{matching_readings, DictionaryCandidates, DictionaryQuery, Translation},
+    dictionary::{
+        matching_readings, query_forms, DictionaryCandidates, DictionaryQuery, Translation,
+    },
     document::{ChapterText, InvalidTextValue, TextAnchor, TextOffset, TextRange},
     effective_session::{EffectiveReaderPage, EffectiveReaderSelection, EffectiveWordDetails},
     pagination::{is_sentence_end, is_sentence_tail},
@@ -122,27 +124,19 @@ fn prepare(
     let content = entry
         .map(|key| entry_content(candidates, key))
         .transpose()?;
-    let (headword, reading, meanings, form) = if let Some(content) = &content {
+    let (headword, reading, meanings) = if let Some(content) = &content {
         (
             content.headword.clone(),
             content.reading.clone(),
             Vec::new(),
-            content.form.clone(),
         )
     } else {
         let (reading, meanings) =
             definitions(candidates, analyzer_reading.filter(|_| part.is_none()))?;
-        (
-            candidates.surface.clone(),
-            reading,
-            meanings,
-            candidates.surface.clone(),
-        )
+        (candidates.surface.clone(), reading, meanings)
     };
-    let occurrence = if let Some((query, range)) = part {
-        if range.slice(surface)? != query.surface
-            || (form != query.surface && Some(form.as_str()) != query.dictionary_form.as_deref())
-        {
+    let target = if let Some((query, range)) = part {
+        if range.slice(surface)? != query.surface {
             return Err(InvalidTextValue);
         }
         let origin = i64::from(target.range.start);
@@ -153,12 +147,9 @@ fn prepare(
             },
             ..target
         }
-    } else if form == surface || Some(form.as_str()) == dictionary_form {
-        target
     } else {
-        return Err(InvalidTextValue);
+        target
     };
-    let target = occurrence;
     let sentence = sentence_range(&chapter.text, target.range)?;
     let text = sentence.slice(&chapter.text)?;
     let local = TextRange {
@@ -225,9 +216,8 @@ fn definitions(
     candidates: &DictionaryCandidates,
     analyzer_reading: Option<&str>,
 ) -> Result<(String, Vec<String>), InvalidTextValue> {
-    let valid_form = |form: &str| {
-        form == candidates.surface || Some(form) == candidates.dictionary_form.as_deref()
-    };
+    let query = candidate_query_forms(candidates);
+    let valid_form = |form: &str| query.iter().any(|allowed| allowed == form);
     let mut readings = Vec::new();
     let mut meanings = Vec::new();
     for candidate in &candidates.words {
@@ -330,7 +320,10 @@ struct EntryContent {
     headword: String,
     reading: String,
     meanings: String,
-    form: String,
+}
+
+fn candidate_query_forms(candidates: &DictionaryCandidates) -> Vec<std::borrow::Cow<'_, str>> {
+    query_forms(&candidates.surface, candidates.dictionary_form.as_deref()).collect()
 }
 
 fn entry_content(
@@ -347,7 +340,9 @@ fn entry_content(
         return Err(InvalidTextValue);
     }
     let mut senses = String::new();
-    let (kanji, readings, form, dictionary) = match key {
+    let query = candidate_query_forms(candidates);
+    let valid_form = |form: &str| query.iter().any(|allowed| allowed == form);
+    let (kanji, readings, dictionary) = match key {
         AnkiEntryKey::Word { .. } => {
             let candidate = candidates
                 .words
@@ -355,11 +350,14 @@ fn entry_content(
                 .find(|c| c.entry_id == entry_id)
                 .ok_or(InvalidTextValue)?;
             for form in &candidate.forms {
-                if form.matches.is_empty() || form.matches != candidate.entry.matches(&form.form) {
+                if !valid_form(&form.form)
+                    || form.matches.is_empty()
+                    || form.matches != candidate.entry.matches(&form.form)
+                {
                     return Err(InvalidTextValue);
                 }
             }
-            let form = candidate
+            candidate
                 .forms
                 .iter()
                 .find(|f| f.matches.iter().any(|m| m.reading == pair))
@@ -382,12 +380,7 @@ fn entry_content(
                     senses.push_str(&sense_html(&labels, &sense.glosses, &sense.s_inf));
                 }
             }
-            (
-                &candidate.entry.kanji,
-                &candidate.entry.readings,
-                &form.form,
-                "JMdict",
-            )
+            (&candidate.entry.kanji, &candidate.entry.readings, "JMdict")
         }
         AnkiEntryKey::Name { .. } => {
             let candidate = candidates
@@ -396,7 +389,8 @@ fn entry_content(
                 .find(|c| c.entry_id == entry_id)
                 .ok_or(InvalidTextValue)?;
             for form in &candidate.forms {
-                if form.matches.is_empty()
+                if !valid_form(&form.form)
+                    || form.matches.is_empty()
                     || form.matches
                         != matching_readings(
                             &candidate.entry.kanji,
@@ -407,7 +401,7 @@ fn entry_content(
                     return Err(InvalidTextValue);
                 }
             }
-            let form = candidate
+            candidate
                 .forms
                 .iter()
                 .find(|f| f.matches.contains(&pair))
@@ -418,7 +412,6 @@ fn entry_content(
             (
                 &candidate.entry.kanji,
                 &candidate.entry.readings,
-                &form.form,
                 "JMnedict",
             )
         }
@@ -437,7 +430,6 @@ fn entry_content(
         headword,
         reading,
         meanings: format!("<div class=\"yomoku-dictionary\">{dictionary}</div><ol>{senses}</ol>"),
-        form: form.clone(),
     })
 }
 

@@ -1407,6 +1407,101 @@ mod tests {
     }
 
     #[test]
+    fn numeral_exports_keep_the_dictionary_headword_and_original_occurrence() {
+        use crate::{
+            dictionary::{
+                DictionaryCandidates, DictionaryLookup, DictionaryPartSelection, ReadingMatch,
+            },
+            document::{ChapterText, TextRange},
+            effective_session::EffectiveWordDetails,
+        };
+        let (model, _) = fixture();
+        let template = model.effective_reader.page().unwrap();
+        let original = &model.reader_document.as_ref().unwrap().chapters[0];
+        let range = |start: usize, end: usize| TextRange {
+            start: (start as i64).try_into().unwrap(),
+            end: (end as i64).try_into().unwrap(),
+        };
+        for (surface, active, nested, sentence) in [
+            (
+                "1度",
+                "1度",
+                false,
+                "<strong class=\"yomoku-target\">1度</strong>と1度。",
+            ),
+            (
+                "約1度だけ",
+                "1度",
+                true,
+                "約<strong class=\"yomoku-target\">1度</strong>だけと1度。",
+            ),
+        ] {
+            let chapter = ChapterText {
+                text: format!("{surface}と1度。"),
+                ..original.clone()
+            };
+            let mut page = template.clone();
+            page.identity.base.page.range = range(0, chapter.text.len());
+            let mut token = page.tokens[0].clone();
+            token.surface = surface.into();
+            token.dictionary_form = None;
+            token.anchor.range = range(0, surface.len());
+            token.display_range = token.anchor.range;
+            page.tokens = vec![token.clone()];
+            let selection = crate::effective_session::EffectiveReaderSelection {
+                page: page.identity,
+                segment_index: token.segment_index,
+            };
+            let mut details = EffectiveWordDetails {
+                token,
+                selection,
+                candidates: DictionaryCandidates {
+                    surface: active.into(),
+                    dictionary_form: None,
+                    words: vec![candidate(1, "１度", "いちど", "once")],
+                    names: vec![],
+                },
+                lookup: DictionaryLookup::default(),
+                encountered: 0,
+                last_seen_unix_ms: None,
+                seen_earlier_on_page: false,
+            };
+            details.lookup = DictionaryLookup::new(&details.candidates, vec![], 3);
+            if nested {
+                details.lookup.part = Some(DictionaryPartSelection {
+                    range: range("約".len(), "約1度".len()),
+                    row: None,
+                });
+            }
+            let entry = AnkiEntryKey::Word {
+                entry_id: 1,
+                reading: ReadingMatch {
+                    spelling_index: Some(0),
+                    reading_index: 0,
+                },
+            };
+            let note =
+                AnkiNote::from_effective_entry(&chapter, &page, selection, &details, Some(entry))
+                    .unwrap();
+            assert_eq!(note.fields()[0], "１度");
+            assert_eq!(note.fields()[3], sentence);
+            assert!(
+                AnkiNote::from_effective_selection(&chapter, &page, selection, &details).is_ok()
+            );
+
+            details.candidates.words = vec![candidate(1, "２度", "にど", "twice")];
+            assert!(AnkiNote::from_effective_entry(
+                &chapter,
+                &page,
+                selection,
+                &details,
+                Some(entry)
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
     fn dictionary_headword_can_differ_from_the_highlighted_inflection() {
         let note = AnkiNote::with_occurrence(
             &crate::vocabulary::Surface::new("食べる").unwrap(),

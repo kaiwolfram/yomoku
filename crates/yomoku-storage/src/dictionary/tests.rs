@@ -70,6 +70,63 @@ fn part_discovery_uses_forms_only_orders_maximal_matches_and_keeps_exact_occurre
 }
 
 #[test]
+fn part_discovery_checks_both_numeral_prefixes_and_keeps_digit_runs_whole() {
+    let file = fixture();
+    let connection = Connection::open(file.path()).unwrap();
+    for (id, spelling) in [
+        (20, "１年"),
+        (21, "1年間"),
+        (22, "１２年"),
+        (23, "2年"),
+        (24, "1"),
+    ] {
+        insert(
+            &connection,
+            "JMdict",
+            id,
+            &json!({"kanji": [{"text": spelling}], "readings": [{"text": "ねん"}],
+                "senses": [{"glosses": [{"text": "year", "lang": "eng"}]}]}),
+        );
+    }
+    let dictionary = Dictionary::open(file.path()).unwrap();
+    let parts = dictionary.parts("約1年間分", vec![]).unwrap();
+    for (surface, form, primary) in [("1年", "１年", false), ("1年間", "1年間", true)] {
+        let part = parts.iter().find(|part| part.surface == surface).unwrap();
+        assert_eq!(part.primary, primary);
+        assert_eq!(part.range.slice("約1年間分").unwrap(), surface);
+        let found = dictionary.lookup(surface, None).unwrap();
+        assert_eq!(found.words[0].forms[0].form, form);
+    }
+    for surface in ["12年間", "1２年間"] {
+        let parts = dictionary.parts(surface, vec![]).unwrap();
+        let expected = &surface[..surface.len() - "間".len()];
+        assert_eq!(
+            parts
+                .iter()
+                .map(|part| part.surface.as_str())
+                .collect::<Vec<_>>(),
+            [expected]
+        );
+    }
+    let (part, surface) = ("1", "12年間");
+    let parts = dictionary
+        .parts(
+            surface,
+            vec![yomoku_core::dictionary::DictionaryPart {
+                surface: part.into(),
+                dictionary_form: Some("１年".into()),
+                range: yomoku_core::document::TextRange {
+                    start: 0.try_into().unwrap(),
+                    end: 1.try_into().unwrap(),
+                },
+                primary: false,
+            }],
+        )
+        .unwrap();
+    assert!(parts.iter().all(|candidate| candidate.surface != part));
+}
+
+#[test]
 fn component_suggestions_retain_supplied_inflections_and_earliest_base_provenance() {
     use yomoku_core::{dictionary::DictionaryPart, document::TextRange};
     let file = fixture();
@@ -448,6 +505,13 @@ fn full_index_all_payloads_and_real_surface_base_word_name_matches() {
             && !w.forms[0].matches.is_empty()));
     assert!(!db.lookup("たべる", None).unwrap().words.is_empty());
     assert!(!db.lookup("ありがとう", None).unwrap().words.is_empty());
+    let numeral = db.lookup("1度", None).unwrap();
+    assert!(numeral
+        .words
+        .iter()
+        .any(|word| word.forms[0].form == "１度"));
+    let parts = db.parts("1年間", vec![]).unwrap();
+    assert!(parts.iter().any(|part| part.surface == "1年"));
     let tokyo = db.lookup("東京", None).unwrap();
     assert!(!tokyo.words.is_empty());
     assert!(!tokyo.names.is_empty());

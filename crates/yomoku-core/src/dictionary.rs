@@ -2,6 +2,8 @@
 //! filter: a written surface may have several valid readings. User fallbacks stay
 //! separate from immutable built-in payloads.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{analysis::is_decimal_digit, document::TextRange};
@@ -436,8 +438,24 @@ fn verb_pos(pos: &str) -> bool {
         || pos.starts_with("irregular ru verb")
 }
 
+/// The spellings licensed by a lookup, in matching order.
+pub fn query_forms<'a>(
+    surface: &'a str,
+    dictionary_form: Option<&'a str>,
+) -> impl Iterator<Item = Cow<'a, str>> {
+    let base = dictionary_form.filter(|base| *base != surface && !base.trim().is_empty());
+    let numeral = fullwidth_numeral_form(surface).filter(|form| Some(form.as_str()) != base);
+    [
+        Some(Cow::Borrowed(surface)),
+        base.map(Cow::Borrowed),
+        numeral.map(Cow::Owned),
+    ]
+    .into_iter()
+    .flatten()
+}
+
 /// JMdict indexes some spellings with full-width digits. Only fold a leading
-/// decimal run in a complete query and retain the original written surface.
+/// decimal run followed by a suffix and retain the original written surface.
 pub fn fullwidth_numeral_form(surface: &str) -> Option<String> {
     let end = surface.find(|ch| !is_decimal_digit(ch))?;
     let digits = &surface[..end];

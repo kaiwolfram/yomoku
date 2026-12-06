@@ -1,14 +1,13 @@
 //! Read-only access to the independently published dictionary asset. This never
 //! opens/migrates the user database or records vocabulary/reading history.
 
-use std::{collections::BTreeMap, error::Error, fmt, path::Path};
+use std::{borrow::Cow, collections::BTreeMap, error::Error, fmt, path::Path};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use yomoku_core::{
     analysis::is_decimal_digit,
     dictionary::{
-        fullwidth_numeral_form, matching_readings, NameEntry, Reading, Spelling, Translation,
-        WordEntry,
+        matching_readings, query_forms, NameEntry, Reading, Spelling, Translation, WordEntry,
     },
 };
 
@@ -24,7 +23,7 @@ const LOOKUP_SQL: &str = "SELECT e.source, e.entry_id, e.payload
 const FIRST_FORM_SQL: &str =
     "SELECT surface FROM forms WHERE surface >= ?1 COLLATE BINARY ORDER BY surface LIMIT 1";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum IndexedForm {
     Missing,
     Prefix,
@@ -34,21 +33,36 @@ pub enum IndexedForm {
 pub struct FormIndex<'a>(rusqlite::Statement<'a>);
 
 impl FormIndex<'_> {
-    /// One ordered index seek answers exact membership and prefix viability.
-    fn first(&mut self, prefix: &str) -> Result<Option<String>, DictionaryError> {
-        use rusqlite::OptionalExtension;
-        Ok(self.0.query_row([prefix], |row| row.get(0)).optional()?)
-    }
-
     pub fn find(&mut self, form: &str) -> Result<IndexedForm, DictionaryError> {
         if form.trim().is_empty() {
             return Err(DictionaryError::InvalidQuery);
         }
-        Ok(match self.first(form)?.as_deref() {
+        self.find_prefix(form)
+    }
+
+    /// One ordered index seek answers exact membership and prefix viability.
+    fn find_prefix(&mut self, form: &str) -> Result<IndexedForm, DictionaryError> {
+        let first: Option<String> = self.0.query_row([form], |row| row.get(0)).optional()?;
+        Ok(match first.as_deref() {
             Some(first) if first == form => IndexedForm::Exact,
             Some(first) if first.starts_with(form) => IndexedForm::Prefix,
             _ => IndexedForm::Missing,
         })
+    }
+
+    fn find_query(
+        &mut self,
+        surface: &str,
+        base: Option<&str>,
+    ) -> Result<IndexedForm, DictionaryError> {
+        let mut best = IndexedForm::Missing;
+        for form in query_forms(surface, base) {
+            best = best.max(self.find_prefix(&form)?);
+            if best == IndexedForm::Exact {
+                break;
+            }
+        }
+        Ok(best)
     }
 }
 
@@ -167,16 +181,9 @@ impl Dictionary {
             {
                 continue;
             }
-            let exact = index.find(&component.surface)? == IndexedForm::Exact;
-            let base = match component
-                .dictionary_form
-                .as_deref()
-                .filter(|base| !base.trim().is_empty())
+            if index.find_query(&component.surface, component.dictionary_form.as_deref())?
+                == IndexedForm::Exact
             {
-                Some(base) => index.find(base)? == IndexedForm::Exact,
-                None => false,
-            };
-            if exact || base {
                 retain(component);
             }
         }
@@ -184,20 +191,20 @@ impl Dictionary {
             if cuts_digit_run(start) {
                 continue;
             }
-            for (offset, scalar) in surface[start..].char_indices() {
+            let tail = &surface[start..];
+            let digit_end = tail.find(|ch| !is_decimal_digit(ch)).unwrap_or(tail.len());
+            for (offset, scalar) in tail.char_indices() {
                 let end = start + offset + scalar.len_utf8();
+                if cuts_digit_run(end) {
+                    continue;
+                }
                 let part = &surface[start..end];
-                let Some(first) = index.first(part)? else {
-                    break;
-                };
-                if !first.starts_with(part) {
+                let found = index.find_query(part, None)?;
+                // A numeral alias first becomes available when the suffix begins.
+                if found == IndexedForm::Missing && part.len() != digit_end {
                     break;
                 }
-                if first == part
-                    && part != surface
-                    && !part.trim().is_empty()
-                    && !cuts_digit_run(end)
-                {
+                if found == IndexedForm::Exact && part != surface && !part.trim().is_empty() {
                     retain(DictionaryPart {
                         surface: part.to_owned(),
                         dictionary_form: None,
@@ -266,22 +273,14 @@ impl Dictionary {
         }
         let mut words = BTreeMap::<i64, WordCandidate>::new();
         let mut names = BTreeMap::<i64, NameCandidate>::new();
-        let mut forms = vec![surface];
-        if let Some(base) = dictionary_form.filter(|s| *s != surface) {
-            forms.push(base);
-        }
-        let fullwidth = fullwidth_numeral_form(surface);
-        if let Some(form) = fullwidth.as_deref().filter(|form| !forms.contains(form)) {
-            forms.push(form);
-        }
+        let mut forms: Vec<_> = query_forms(surface, dictionary_form).collect();
         for component in components {
-            if !component.trim().is_empty() && !forms.contains(&component.as_str()) {
-                forms.push(component);
+            if !component.trim().is_empty() && !forms.iter().any(|form| form == component) {
+                forms.push(Cow::Borrowed(component.as_str()));
             }
         }
-        let query_order = forms.clone();
         let mut statement = self.connection.prepare(LOOKUP_SQL)?;
-        for form in forms {
+        for form in forms.iter().map(|form| form.as_ref()) {
             let mut rows = statement.query([form])?;
             while let Some(row) = rows.next()? {
                 let source: String = row.get(0)?;
@@ -330,9 +329,9 @@ impl Dictionary {
             }
         }
         let rank = |form: &str| {
-            query_order
+            forms
                 .iter()
-                .position(|query| *query == form)
+                .position(|query| query == form)
                 .unwrap_or(usize::MAX)
         };
         let mut words: Vec<_> = words.into_values().collect();
