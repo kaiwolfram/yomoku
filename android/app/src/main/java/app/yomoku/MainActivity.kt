@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.key
 import androidx.lifecycle.ViewModelProvider
@@ -42,11 +43,7 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             core.ankiPermissionResult(granted)
         }
-    private val backupSavePicker =
-        registerForActivityResult(ActivityResultContracts.CreateDocument(BackupFile.MIME_TYPE)) {
-            uri ->
-            owner.backups.pickerResult(BackupOperation.Export, uri)
-        }
+    private lateinit var backupSavePicker: ActivityResultLauncher<String>
     private val backupOpenPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             owner.backups.pickerResult(BackupOperation.Import, uri)
@@ -61,6 +58,20 @@ class MainActivity : ComponentActivity() {
         owner =
             ViewModelProvider(this, CoreSessionOwner.factory(application, isolated))[
                 CoreSessionOwner::class.java]
+        val backupSaveContract = ActivityResultContracts.CreateDocument(BackupFile.MIME_TYPE)
+        owner.backups.restoredExportPickerKey?.let { key ->
+            activityResultRegistry.register(key, this, backupSaveContract) { uri ->
+                owner.backups.restoredExportResult(uri)
+            }
+        }
+        backupSavePicker =
+            activityResultRegistry.register(
+                owner.backups.exportPickerKey,
+                this,
+                backupSaveContract,
+            ) { uri ->
+                owner.backups.pickerResult(BackupOperation.Export, uri)
+            }
         setContent {
             YomokuTheme {
                 val core = owner.session

@@ -1,6 +1,6 @@
 //! Complete database snapshots. The shell owns the private staging directory.
 
-use std::{fs::File, io::Read, path::Path, time::Duration};
+use std::{fs::File, io::Read, path::Path, sync::Arc, time::Duration};
 
 use rusqlite::{
     backup::{Backup, StepResult},
@@ -9,7 +9,7 @@ use rusqlite::{
     Connection, OpenFlags,
 };
 
-use crate::{migrate, Storage, MIGRATIONS};
+use crate::{analysis::read_effective_reader_chapter_in, migrate, Storage, MIGRATIONS};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BackupError {
@@ -87,10 +87,14 @@ fn validated_snapshot(path: &Path) -> Result<Storage, BackupError> {
         .list_documents()
         .map_err(|_| BackupError::InvalidBackup)?;
     for document in documents {
-        storage
+        let reader = storage
             .load_document_reader_snapshot(document.document_id)
             .map_err(|_| BackupError::InvalidBackup)?
             .ok_or(BackupError::InvalidBackup)?;
+        for chapter in reader.document.chapters {
+            read_effective_reader_chapter_in(&storage.connection, Arc::new(chapter))
+                .map_err(|_| BackupError::InvalidBackup)?;
+        }
     }
     Ok(storage)
 }

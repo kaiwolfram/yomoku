@@ -251,6 +251,65 @@ fn invalid_reader_position_leaves_destination_library_readable() {
 }
 
 #[test]
+fn corrupt_pinned_token_leaves_destination_library_intact() {
+    let snapshot = TestDatabase::new();
+    let target = TestDatabase::new();
+    let mut candidate = Storage::open(snapshot.path()).unwrap();
+    let EpubImportOutcome::Created(book) = candidate
+        .import_analyzed_epub(
+            &epub_fixture::book(false, "<p>猫 犬</p>"),
+            "test.epub",
+            10,
+            fixture,
+        )
+        .unwrap()
+    else {
+        panic!("expected a new EPUB");
+    };
+    let id = book.document.document_id;
+    let reader = candidate
+        .load_document_reader_snapshot(id)
+        .unwrap()
+        .unwrap();
+    let ReaderAnalysis::Available(analysis_id) = reader.analyses.last().unwrap().analysis else {
+        panic!("expected stored analysis");
+    };
+    assert_eq!(
+        candidate
+            .connection
+            .execute(
+                "UPDATE analyzed_tokens SET start_byte = 1 WHERE analysis_id = ?1 AND token_index = 0",
+                [i64::from(analysis_id)],
+            )
+            .unwrap(),
+        1
+    );
+    assert!(candidate
+        .load_document_reader_snapshot(id)
+        .unwrap()
+        .is_some());
+    drop(candidate);
+
+    let mut destination = Storage::open(target.path()).unwrap();
+    let original = destination
+        .unanalyzed_fixture(&PasteText::new("Keep this book".into()).unwrap())
+        .unwrap();
+    drop(destination);
+    let before = fs::read(target.path()).unwrap();
+    assert_eq!(
+        Storage::restore_backup_snapshot(&target.path(), &snapshot.path()),
+        Err(BackupError::InvalidBackup)
+    );
+    assert_eq!(fs::read(target.path()).unwrap(), before);
+    let mut destination = Storage::open(target.path()).unwrap();
+    let restored = destination
+        .load_document_reader_snapshot(original.document_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored.document, original.into());
+}
+
+#[test]
 fn restored_feedback_identity_comes_from_the_backup_and_invalid_keys_are_rejected() {
     let source = TestDatabase::new();
     let target = TestDatabase::new();

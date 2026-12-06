@@ -17,7 +17,6 @@ import app.yomoku.shared.Destination
 import app.yomoku.shared.Event
 import app.yomoku.shared.PageLength
 import java.io.DataInputStream
-import java.io.FileNotFoundException
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -32,11 +31,8 @@ class ManualBackupsTest {
 
     private fun owner() = ViewModelProvider(isolated.activity)[CoreSessionOwner::class.java]
 
-    private fun fixture(denyDeletion: Boolean = false): Uri {
-        val directory = if (denyDeletion) "deny-deletion/" else ""
-        return Uri.parse(
-            "content://app.yomoku.test.backup-fixtures/${directory}backup-${System.nanoTime()}"
-        )
+    private fun fixture(): Uri {
+        return Uri.parse("content://app.yomoku.test.backup-fixtures/backup-${System.nanoTime()}")
     }
 
     private fun deleteAttempts(uri: Uri): Int =
@@ -143,8 +139,11 @@ class ManualBackupsTest {
 
             pickImport(uri)
             compose.onNodeWithText("Replace all Yomoku data?").assertIsDisplayed()
+            val name = compose.onNodeWithText("${uri.lastPathSegment}.yomoku-backup")
+            compose.waitUntil(10_000) { name.isDisplayed() }
             isolated.recreate()
             compose.onNodeWithText("Replace all Yomoku data?").assertIsDisplayed()
+            name.assertIsDisplayed()
             assertSame(old, owner().session)
             assertEquals(PageLength.CHARACTERS750, old.view.pageLength)
             compose.onNodeWithText("Replace data").performClick()
@@ -184,51 +183,87 @@ class ManualBackupsTest {
     }
 
     @Test
-    fun restoredExportDeletesAbandonedDocumentOnce() = verifyInterruptedExport(denyDeletion = false)
-
-    @Test
-    fun restoredExportWarnsWhenProviderDeclinesDeletion() =
-        verifyInterruptedExport(denyDeletion = true)
-
-    private fun verifyInterruptedExport(denyDeletion: Boolean) {
-        val uri = fixture(denyDeletion)
-        checkNotNull(resolver.openOutputStream(uri, "wt")).close()
+    fun lateExportResultPreservesExistingBackupAndCannotConsumeFreshRequest() {
+        val uri = fixture()
         try {
             openSettings()
+            pickExport(uri)
+            compose.waitUntil(30_000) { owner().backups.state == null }
+            val before = backupBytes(uri)
+            val originalKey = owner().backups.exportPickerKey
             beginExport()
             recreateWithoutViewModels()
-            deliverExportResult(uri)
-            deliverExportResult(uri)
-            compose.waitUntil(10_000) { owner().backups.state is BackupState.Notice }
-            val message =
-                if (denyDeletion) "Backup export was interrupted. An incomplete file may remain."
-                else "Backup export was interrupted."
-            compose.onNodeWithText(message).assertIsDisplayed()
-            compose.onNodeWithText("Close").performClick()
-
-            // Saving again after the result must not restore the consumed marker.
-            recreateWithoutViewModels()
-            deliverExportResult(uri)
-            assertNull(owner().backups.state)
-            assertEquals(1, deleteAttempts(uri))
-            if (denyDeletion) {
-                checkNotNull(resolver.openInputStream(uri)).use { assertEquals(-1, it.read()) }
-            } else {
-                assertThrows(FileNotFoundException::class.java) { resolver.openInputStream(uri) }
+            openSettings()
+            compose.onNodeWithText("Import backup").performScrollTo().assertIsEnabled()
+            compose.onNodeWithText("Export backup").performScrollTo().assertIsEnabled()
+            val backups = owner().backups
+            assertEquals(originalKey, backups.restoredExportPickerKey)
+            assertNotEquals(originalKey, backups.exportPickerKey)
+            beginExport()
+            compose.runOnIdle {
+                backups.restoredExportResult(uri)
+                assertTrue(backups.interruptedExport)
+                assertEquals(BackupState.Picking(BackupOperation.Export), backups.state)
+                backups.dismissInterruptedExport()
+                backups.restoredExportResult(uri)
+                assertFalse(backups.interruptedExport)
             }
+            deliverExportResult(null)
+            recreateWithoutViewModels()
+            assertNull(owner().backups.restoredExportPickerKey)
+            assertArrayEquals(before, backupBytes(uri))
+            assertEquals(0, deleteAttempts(uri))
         } finally {
             resolver.delete(uri, null, null)
         }
     }
 
     @Test
+    fun busyAndFailedWritesPreserveExistingBackup() {
+        val uri = fixture()
+        try {
+            openSettings()
+            pickExport(uri)
+            compose.waitUntil(30_000) { owner().backups.state == null }
+            val before = backupBytes(uri)
+            beginExport()
+            compose.runOnIdle {
+                val owner = owner()
+                assertTrue(owner.session.beginBackup())
+                owner.backups.pickerResult(BackupOperation.Export, uri)
+                owner.session.endBackup()
+            }
+            assertEquals(BackupState.Notice(R.string.backup_app_busy), owner().backups.state)
+            compose.onNodeWithText("Close").performClick()
+
+            val rejectWrite = uri.buildUpon().path("/fail-write/${uri.lastPathSegment}").build()
+            pickExport(rejectWrite)
+            compose.waitUntil(30_000) { owner().backups.state is BackupState.Notice }
+            compose
+                .onNodeWithText("An incomplete file may remain", substring = true)
+                .assertIsDisplayed()
+            assertArrayEquals(before, backupBytes(uri))
+            assertEquals(0, deleteAttempts(uri))
+        } finally {
+            resolver.delete(uri, null, null)
+        }
+    }
+
+    private fun backupBytes(uri: Uri): ByteArray =
+        checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() }
+
+    @Test
     fun restoredExportCancellationIgnoresAStaleResult() {
         openSettings()
         beginExport()
         recreateWithoutViewModels()
-        deliverExportResult(null)
-        deliverExportResult(fixture())
-        assertNull(owner().backups.state)
+        compose.runOnIdle {
+            val backups = owner().backups
+            backups.restoredExportResult(null)
+            backups.restoredExportResult(fixture())
+            assertNull(backups.restoredExportPickerKey)
+            assertFalse(backups.interruptedExport)
+        }
     }
 
     @Test

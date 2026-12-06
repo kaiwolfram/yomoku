@@ -2,7 +2,7 @@ package app.yomoku
 
 import android.content.ContentResolver
 import android.net.Uri
-import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +12,7 @@ import app.yomoku.nativebridge.BackupError
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,9 +24,9 @@ internal enum class BackupOperation {
 }
 
 internal sealed interface BackupState {
-    data class Picking(val operation: BackupOperation, val restored: Boolean = false) : BackupState
+    data class Picking(val operation: BackupOperation) : BackupState
 
-    data class ConfirmImport(val uri: Uri) : BackupState
+    data class ConfirmImport(val uri: Uri, val displayName: String? = null) : BackupState
 
     data class Running(val operation: BackupOperation) : BackupState
 
@@ -42,7 +43,6 @@ internal class ManualBackups(
     private val onRestored: () -> Unit,
 ) {
     private companion object {
-        // Save false on completion so a retained owner overrides an older saved marker.
         const val PENDING_EXPORT = "pendingBackupExport"
     }
 
@@ -50,12 +50,15 @@ internal class ManualBackups(
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
     private var closed = false
 
-    var state by
-        mutableStateOf<BackupState?>(
-            if (savedState.get<Boolean>(PENDING_EXPORT) == true) {
-                BackupState.Picking(BackupOperation.Export, restored = true)
-            } else null
-        )
+    // Separate registry keys keep a late result from becoming a fresh export destination.
+    val exportPickerKey = "backup-export-${UUID.randomUUID()}"
+    var restoredExportPickerKey = savedState.get<Any>(PENDING_EXPORT) as? String
+        private set
+
+    var interruptedExport by mutableStateOf(false)
+        private set
+
+    var state by mutableStateOf<BackupState?>(null)
         private set
 
     val active: Boolean
@@ -67,7 +70,7 @@ internal class ManualBackups(
 
     fun begin(operation: BackupOperation): Boolean {
         if (closed || state != null || !canStart()) return false
-        if (operation == BackupOperation.Export) savedState[PENDING_EXPORT] = true
+        if (operation == BackupOperation.Export) savedState[PENDING_EXPORT] = exportPickerKey
         state = BackupState.Picking(operation)
         return true
     }
@@ -75,13 +78,54 @@ internal class ManualBackups(
     fun pickerResult(operation: BackupOperation, uri: Uri?) {
         val picking = state as? BackupState.Picking ?: return
         if (closed || picking.operation != operation) return
-        if (operation == BackupOperation.Export) savedState[PENDING_EXPORT] = false
+        if (operation == BackupOperation.Export) clearSavedExport(exportPickerKey)
         state = null
         if (uri == null) return
         when (operation) {
-            BackupOperation.Export ->
-                if (picking.restored) cleanInterruptedExport(uri) else start(operation, uri)
-            BackupOperation.Import -> state = BackupState.ConfirmImport(uri)
+            BackupOperation.Export -> start(operation, uri)
+            BackupOperation.Import -> requestImportConfirmation(uri)
+        }
+    }
+
+    fun restoredExportResult(uri: Uri?) {
+        val key = restoredExportPickerKey ?: return
+        if (closed) return
+        restoredExportPickerKey = null
+        clearSavedExport(key)
+        if (uri != null) interruptedExport = true
+    }
+
+    fun dismissInterruptedExport() {
+        interruptedExport = false
+    }
+
+    private fun clearSavedExport(key: String) {
+        if (savedState.get<String>(PENDING_EXPORT) == key) {
+            savedState[PENDING_EXPORT] = restoredExportPickerKey
+        }
+    }
+
+    private fun requestImportConfirmation(uri: Uri) {
+        val confirmation = BackupState.ConfirmImport(uri)
+        state = confirmation
+        scope.launch {
+            val name =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        resolver
+                            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { cursor ->
+                                val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                if (column >= 0 && cursor.moveToFirst()) {
+                                    cursor.getString(column)?.takeIf { it.isNotBlank() }
+                                } else null
+                            }
+                    }
+                        .getOrNull()
+                }
+            if (!closed && state === confirmation && name != null) {
+                state = confirmation.copy(displayName = name)
+            }
         }
     }
 
@@ -92,7 +136,7 @@ internal class ManualBackups(
 
     fun pickerUnavailable(operation: BackupOperation) {
         if (state == BackupState.Picking(operation)) {
-            if (operation == BackupOperation.Export) savedState[PENDING_EXPORT] = false
+            if (operation == BackupOperation.Export) clearSavedExport(exportPickerKey)
             state = BackupState.Notice(R.string.backup_picker_unavailable)
         }
     }
@@ -105,26 +149,9 @@ internal class ManualBackups(
         closed = true
     }
 
-    private fun cleanInterruptedExport(uri: Uri) {
-        state = BackupState.Running(BackupOperation.Export)
-        scope.launch {
-            val deleted = withContext(Dispatchers.IO) { deleteIncompleteExport(uri) }
-            if (!closed) {
-                state =
-                    BackupState.Notice(
-                        if (deleted) R.string.backup_export_interrupted
-                        else R.string.backup_export_incomplete_file
-                    )
-            }
-        }
-    }
-
     private fun start(operation: BackupOperation, uri: Uri) {
         val core = session()
         if (!canStart() || !core.beginBackup()) {
-            if (operation == BackupOperation.Export) {
-                scope.launch(Dispatchers.IO) { deleteIncompleteExport(uri) }
-            }
             state = BackupState.Notice(R.string.backup_app_busy)
             return
         }
@@ -132,6 +159,7 @@ internal class ManualBackups(
         scope.launch {
             var directory: File? = null
             var notice: BackupState.Notice? = null
+            var openingExportDestination = false
             try {
                 val snapshot =
                     withContext(Dispatchers.IO) {
@@ -148,6 +176,7 @@ internal class ManualBackups(
                 if (closed) return@launch
                 core.runBackup(operation, snapshot.absolutePath)
                 if (operation == BackupOperation.Export) {
+                    openingExportDestination = true
                     withContext(Dispatchers.IO) {
                         val output = resolver.openOutputStream(uri, "wt") ?: throw IOException()
                         output.buffered().use { BackupFile.write(snapshot, it) }
@@ -163,6 +192,7 @@ internal class ManualBackups(
                 notice =
                     BackupState.Notice(
                         when {
+                            openingExportDestination -> R.string.backup_export_incomplete_file
                             operation == BackupOperation.Export -> R.string.backup_export_failed
                             failure is BackupFile.InvalidFile ||
                                 failure is BackupError.InvalidBackup -> R.string.backup_invalid
@@ -170,12 +200,7 @@ internal class ManualBackups(
                         }
                     )
             } finally {
-                withContext(Dispatchers.IO) {
-                    runCatching { directory?.deleteRecursively() }
-                    if (operation == BackupOperation.Export && notice?.success != true) {
-                        deleteIncompleteExport(uri)
-                    }
-                }
+                withContext(Dispatchers.IO) { runCatching { directory?.deleteRecursively() } }
                 core.endBackup()
                 if (!closed) {
                     if (operation == BackupOperation.Import && notice?.success == true) onRestored()
@@ -184,12 +209,6 @@ internal class ManualBackups(
             }
         }
     }
-
-    // CreateDocument creates a new document. Providers can decline deletion.
-    private fun deleteIncompleteExport(uri: Uri): Boolean = runCatching {
-        DocumentsContract.deleteDocument(resolver, uri)
-    }
-        .getOrDefault(false)
 }
 
 /** Clean only our staging directory, once per process, before accepting new files. */
