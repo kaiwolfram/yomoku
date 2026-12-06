@@ -8,13 +8,17 @@ fi
 
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 release_dir="$repo_dir/android/app/build/outputs/apk/release"
-apk_names="$(python3 - "$release_dir" "$1" <<'PY'
+build_tools="${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}/build-tools/36.0.0"
+apk_names="$(python3 - "$release_dir" "$1" "$build_tools/aapt" <<'PY'
 import json
 from pathlib import Path
+import re
+import subprocess
 import sys
 
 release_dir = Path(sys.argv[1])
 version = sys.argv[2]
+aapt = sys.argv[3]
 if not version or "/" in version or "\n" in version:
     sys.exit("Expected a release version name.")
 
@@ -31,6 +35,10 @@ expected_filters = {
         {"filterType": "ABI", "value": "arm64-v8a"}
     ],
     f"yomoku-{version}-universal-unsigned.apk": [],
+}
+expected_abis = {
+    f"yomoku-{version}-arm64-v8a-unsigned.apk": {"arm64-v8a"},
+    f"yomoku-{version}-universal-unsigned.apk": {"arm64-v8a", "x86_64"},
 }
 outputs = metadata.get("elements") if isinstance(metadata, dict) else None
 if not isinstance(outputs, list) or len(outputs) != len(expected_filters):
@@ -63,12 +71,28 @@ for name in expected_filters:
     if not (release_dir / name).is_file():
         sys.exit(f"Missing unsigned release APK: {release_dir / name}")
 
+expected_package = ("app.yomoku", str(version_codes.pop()), version)
+for name, abis in expected_abis.items():
+    try:
+        badging = subprocess.check_output(
+            [aapt, "dump", "badging", str(release_dir / name)], encoding="utf-8"
+        )
+    except (OSError, UnicodeError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Cannot inspect {name!r} with aapt: {error}")
+    package = re.findall(
+        r"^package: name='([^']*)' versionCode='([^']*)' versionName='([^']*)'(?: |$)",
+        badging, re.MULTILINE,
+    )
+    if package != [expected_package]:
+        sys.exit(f"Unexpected APK package or version for {name!r}: {package!r}. Expected {expected_package!r}.")
+    native_code = re.findall(r"^native-code:((?: '[^']+')+) *$", badging, re.MULTILINE)
+    if len(native_code) != 1 or set(re.findall(r"'([^']+)'", native_code[0])) != abis:
+        sys.exit(f"Unexpected APK ABIs for {name!r}: {native_code!r}. Expected {sorted(abis)!r}.")
+
 print(*expected_filters, sep="\n")
 PY
 )"
 mapfile -t unsigned_names <<< "$apk_names"
-
-build_tools="${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}/build-tools/36.0.0"
 
 output_dir="$repo_dir/.local/apks"
 mkdir -p -- "$output_dir"

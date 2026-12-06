@@ -71,8 +71,9 @@ If you need a keystore, see the
 [Android command-line signing guide](https://developer.android.com/build/building-cmdline#sign_cmdline).
 
 Pass the intended `versionName` and keystore path to the signing command. It
-checks Gradle's release metadata for both APKs at that version with a matching
-version code, then writes `yomoku-<version>-arm64-v8a.apk` and
+checks Gradle's release metadata and uses the Android SDK's `aapt` to verify the app
+ID, version name, version code, and ABIs inside both APKs before signing. It writes
+`yomoku-<version>-arm64-v8a.apk` and
 `yomoku-<version>-universal.apk` to `.local/apks/`.
 
 ```sh
