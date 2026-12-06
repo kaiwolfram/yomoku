@@ -45,7 +45,7 @@ internal fun copyPart(index: Int): DictionaryLookup {
 internal fun assertCopiedWord(compose: ComposeTestRule, context: Context, expected: String) {
     val button = compose.onNodeWithTag("word_copy")
     button
-        .performScrollTo()
+        .assertIsDisplayed()
         .assertIsEnabled()
         .assertContentDescriptionEquals("Copy word")
         .assertWidthIsEqualTo(48.dp)
@@ -57,6 +57,7 @@ internal fun assertCopiedWord(compose: ComposeTestRule, context: Context, expect
             .assertHeightIsEqualTo(18.dp)
     val surface =
         compose.onNodeWithTag("word_surface", useUnmergedTree = true).getUnclippedBoundsInRoot()
+    assertEquals(surface.right.value, button.getUnclippedBoundsInRoot().left.value, 1f)
     val iconBounds = icon.getUnclippedBoundsInRoot()
     assertEquals(
         (surface.top.value + surface.bottom.value) / 2,

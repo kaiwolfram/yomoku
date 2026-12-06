@@ -2,9 +2,9 @@ package app.yomoku
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,20 +68,18 @@ private fun DictionaryPartChip(
     tag: String,
 ) {
     // Keep disabled semantics and input guards while status writes retain settled lookup controls.
-    FilterChip(
-        selected = false,
+    AssistChip(
         onClick = onClick,
         enabled = enabled,
         label = { Text(label) },
         modifier = Modifier.testTag(tag),
         colors =
-            FilterChipDefaults.filterChipColors(
+            AssistChipDefaults.assistChipColors(
                 disabledLabelColor =
                     if (preserveAppearance) MaterialTheme.colorScheme.onSurfaceVariant
                     else Color.Unspecified
             ),
-        border =
-            FilterChipDefaults.filterChipBorder(enabled || preserveAppearance, selected = false),
+        border = AssistChipDefaults.assistChipBorder(enabled || preserveAppearance),
     )
 }
 

@@ -17,7 +17,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.yomoku.shared.AnkiEntryKey
+import app.yomoku.shared.AnkiEntryView
+import app.yomoku.shared.AnkiSelection
 import app.yomoku.shared.DictionaryCandidates
+import app.yomoku.shared.Event
 import app.yomoku.shared.Reading
 import app.yomoku.shared.ReadingMatch
 import app.yomoku.shared.Spelling
@@ -72,9 +75,13 @@ internal fun ReaderDictionary(
     candidates: DictionaryCandidates,
     lastSeenUnixMs: Long? = null,
     seenEarlierOnPage: Boolean = false,
-    action: @Composable (AnkiEntryKey) -> Unit = {},
-    notice: @Composable (AnkiEntryKey) -> Unit = {},
+    ankiSelection: AnkiSelection?,
+    ankiEntries: List<AnkiEntryView>,
+    enabled: Boolean,
+    dispatch: (Event) -> Unit,
+    ankiBrowser: AnkiNoteBrowser? = null,
 ) {
+    val entries = ankiEntries.filter { it.selection == ankiSelection }.associateBy { it.key }
     Text(
         seenHistory(encountered, lastSeenUnixMs, seenEarlierOnPage = seenEarlierOnPage),
         modifier = Modifier.testTag("word_encountered"),
@@ -86,15 +93,15 @@ internal fun ReaderDictionary(
         HorizontalDivider()
         val matches = candidate.forms.flatMap { it.matches }.distinctBy { it.reading }
         for (match in matches) {
-            val key = AnkiEntryKey.Word(candidate.entryId, match.reading)
+            val entry = entries[AnkiEntryKey.Word(candidate.entryId, match.reading)]
             DictionaryHeadword(
                 candidate.entry.kanji,
                 candidate.entry.readings,
                 match.reading,
                 match.highPriority,
-                action = { action(key) },
+                action = { AnkiEntryAction(entry, enabled, dispatch, ankiBrowser) },
             )
-            notice(key)
+            AnkiEntryNotice(entry, ankiBrowser)
         }
         val senseReadings =
             candidate.entry.senses.indices.map { applicableSenseReadings(candidate, it) }
@@ -118,15 +125,15 @@ internal fun ReaderDictionary(
     for (candidate in candidates.names) {
         HorizontalDivider()
         for (pair in candidate.forms.flatMap { it.matches }.distinct()) {
-            val key = AnkiEntryKey.Name(candidate.entryId, pair)
+            val entry = entries[AnkiEntryKey.Name(candidate.entryId, pair)]
             DictionaryHeadword(
                 candidate.entry.kanji,
                 candidate.entry.readings,
                 pair,
                 false,
-                action = { action(key) },
+                action = { AnkiEntryAction(entry, enabled, dispatch, ankiBrowser) },
             )
-            notice(key)
+            AnkiEntryNotice(entry, ankiBrowser)
         }
         for ((index, group) in candidate.entry.names.withIndex()) {
             DictionaryDefinition(

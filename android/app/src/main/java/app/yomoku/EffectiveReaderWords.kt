@@ -229,6 +229,7 @@ private fun EffectiveReaderWordContent(
                     }
                 }
             },
+            statusActions = { EffectiveReaderPendingActions(view, idle, dispatch) },
         ) {
             if (details != null && !details.lookup.loading && details.lookup.error == null) {
                 ReaderDictionary(
@@ -237,24 +238,11 @@ private fun EffectiveReaderWordContent(
                     lastSeenUnixMs =
                         if (part != null) part.row?.lastSeenUnixMs else details.lastSeenUnixMs,
                     seenEarlierOnPage = part == null && details.seenEarlierOnPage,
-                    action = { entry ->
-                        AnkiEntryAction(
-                            view.ankiEntries.find {
-                                it.selection == ankiSelection && it.key == entry
-                            },
-                            canRead,
-                            dispatch,
-                            ankiBrowser,
-                        )
-                    },
-                    notice = { entry ->
-                        AnkiEntryNotice(
-                            view.ankiEntries.find {
-                                it.selection == ankiSelection && it.key == entry
-                            },
-                            ankiBrowser,
-                        )
-                    },
+                    ankiSelection = ankiSelection,
+                    ankiEntries = view.ankiEntries,
+                    enabled = canRead,
+                    dispatch = dispatch,
+                    ankiBrowser = ankiBrowser,
                 )
             } else {
                 ReaderWordLookupState(
@@ -266,7 +254,6 @@ private fun EffectiveReaderWordContent(
                     else dispatch(Event.LoadEffectiveReaderWord(display.selection))
                 }
             }
-            EffectiveReaderPendingActions(view, idle, dispatch)
         }
     } else {
         // Accepted commands survive dismissal and page invalidation. Keep Retry/Cancel reachable.

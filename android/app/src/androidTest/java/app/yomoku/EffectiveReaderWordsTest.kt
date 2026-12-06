@@ -183,7 +183,11 @@ class EffectiveReaderWordsTest {
         compose.waitForIdle()
     }
 
-    private fun click(tag: String) = compose.onNodeWithTag(tag).performScrollTo().performClick()
+    private fun click(tag: String) {
+        val node = compose.onNodeWithTag(tag)
+        if (tag != "word_sheet_back") node.performScrollTo()
+        node.performClick()
+    }
 
     private fun exposeDictionaryAnki(selection: AnkiSelection) {
         compose.runOnUiThread {

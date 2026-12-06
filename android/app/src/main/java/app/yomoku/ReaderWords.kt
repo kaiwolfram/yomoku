@@ -218,6 +218,7 @@ internal fun ReaderWordPanel(
     frameId: ULong? = null,
     onBack: (() -> Unit)? = null,
     choices: @Composable (Boolean, () -> Unit) -> Unit = { _, _ -> },
+    statusActions: @Composable () -> Unit = {},
     details: @Composable () -> Unit,
 ) {
     val windowSize = LocalWindowInfo.current.containerSize
@@ -240,8 +241,7 @@ internal fun ReaderWordPanel(
             Modifier.heightIn(max = windowHeight * 0.75f)
                 .fillMaxWidth()
                 .testTag("reader_word_panel")
-                .padding(16.dp)
-                .verticalScroll(frame.scroll),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -267,7 +267,11 @@ internal fun ReaderWordPanel(
                                     LineHeightStyle.Trim.Both,
                                 ),
                         ),
-                    modifier = Modifier.weight(1f).testTag("word_surface"),
+                    modifier =
+                        Modifier.weight(1f, fill = false)
+                            .heightIn(max = windowHeight * 0.25f)
+                            .verticalScroll(frame.headerScroll)
+                            .testTag("word_surface"),
                 )
                 IconButton(
                     onClick = {
@@ -284,68 +288,76 @@ internal fun ReaderWordPanel(
                     )
                 }
             }
-            choices(frame.expanded) { frame.expanded = true }
-            Row(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(50))
-                    .selectableGroup()
-                    .testTag("word_status_pill")
+            Column(
+                Modifier.fillMaxWidth().testTag("word_sheet_scroll").verticalScroll(frame.scroll),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                for (choice in VocabularyStatus.entries) {
-                    val selected = status == choice
-                    val dark = isSystemInDarkTheme()
-                    val tint =
-                        if (choice == VocabularyStatus.KNOWN) {
-                            Color(if (dark) 0xFF316747 else 0xFFBCE8C9)
-                        } else vocabularyBackground(choice, dark)
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier =
-                            Modifier.weight(1f)
-                                .heightIn(min = 48.dp)
-                                .background(if (selected) tint else tint.copy(alpha = 0.35f))
-                                .then(
-                                    if (selected)
-                                        Modifier.border(
-                                            2.dp,
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                                            when (choice) {
-                                                VocabularyStatus.NEW ->
-                                                    RoundedCornerShape(
-                                                        topStartPercent = 50,
-                                                        bottomStartPercent = 50,
-                                                    )
-                                                VocabularyStatus.IGNORED ->
-                                                    RoundedCornerShape(
-                                                        topEndPercent = 50,
-                                                        bottomEndPercent = 50,
-                                                    )
-                                                else -> RoundedCornerShape(0)
-                                            },
-                                        )
-                                    else Modifier
-                                )
-                                .selectable(
-                                    selected = selected,
-                                    enabled = enabled && status != null,
-                                    role = Role.RadioButton,
-                                ) {
-                                    if (selected) onClose() else onStatus(choice)
-                                }
-                                .testTag("word_status_$choice")
-                                .padding(horizontal = 2.dp, vertical = 12.dp),
-                    ) {
-                        Text(
-                            stringResource(choice.labelResource()),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                choices(frame.expanded) { frame.expanded = true }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                        .selectableGroup()
+                        .testTag("word_status_pill")
+                ) {
+                    for (choice in VocabularyStatus.entries) {
+                        val selected = status == choice
+                        val dark = isSystemInDarkTheme()
+                        val tint =
+                            if (choice == VocabularyStatus.KNOWN) {
+                                Color(if (dark) 0xFF316747 else 0xFFBCE8C9)
+                            } else vocabularyBackground(choice, dark)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier =
+                                Modifier.weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .background(if (selected) tint else tint.copy(alpha = 0.35f))
+                                    .then(
+                                        if (selected)
+                                            Modifier.border(
+                                                2.dp,
+                                                MaterialTheme.colorScheme.onSurface.copy(
+                                                    alpha = 0.65f
+                                                ),
+                                                when (choice) {
+                                                    VocabularyStatus.NEW ->
+                                                        RoundedCornerShape(
+                                                            topStartPercent = 50,
+                                                            bottomStartPercent = 50,
+                                                        )
+                                                    VocabularyStatus.IGNORED ->
+                                                        RoundedCornerShape(
+                                                            topEndPercent = 50,
+                                                            bottomEndPercent = 50,
+                                                        )
+                                                    else -> RoundedCornerShape(0)
+                                                },
+                                            )
+                                        else Modifier
+                                    )
+                                    .selectable(
+                                        selected = selected,
+                                        enabled = enabled && status != null,
+                                        role = Role.RadioButton,
+                                    ) {
+                                        if (selected) onClose() else onStatus(choice)
+                                    }
+                                    .testTag("word_status_$choice")
+                                    .padding(horizontal = 2.dp, vertical = 12.dp),
+                        ) {
+                            Text(
+                                stringResource(choice.labelResource()),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
+                statusActions()
+                details()
             }
-            details()
         }
     }
     if (wide) {
@@ -390,6 +402,7 @@ internal fun ReaderWordPanel(
 }
 
 private class WordPanelFrame {
+    val headerScroll = ScrollState(0)
     val scroll = ScrollState(0)
     var expanded by mutableStateOf(false)
 }

@@ -3,6 +3,9 @@ package app.yomoku
 import android.database.sqlite.SQLiteDatabase
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -38,7 +41,11 @@ class DictionaryPartsTest {
         compose.waitForIdle()
     }
 
-    private fun click(tag: String) = compose.onNodeWithTag(tag).performScrollTo().performClick()
+    private fun click(tag: String) {
+        val node = compose.onNodeWithTag(tag)
+        if (tag != "word_sheet_back") node.performScrollTo()
+        node.performClick()
+    }
 
     private fun choose(surface: String, vocabulary: Boolean = false) {
         val lookup =
@@ -115,7 +122,7 @@ class DictionaryPartsTest {
             compose.onNodeWithTag("word_status_LEARNING").performScrollTo()
             val scroll =
                 compose
-                    .onNodeWithTag("reader_word_panel")
+                    .onNodeWithTag("word_sheet_scroll")
                     .fetchSemanticsNode()
                     .config[SemanticsProperties.VerticalScrollAxisRange]
                     .value()
@@ -125,7 +132,7 @@ class DictionaryPartsTest {
             assertEquals(
                 scroll,
                 compose
-                    .onNodeWithTag("reader_word_panel")
+                    .onNodeWithTag("word_sheet_scroll")
                     .fetchSemanticsNode()
                     .config[SemanticsProperties.VerticalScrollAxisRange]
                     .value(),
@@ -145,6 +152,10 @@ class DictionaryPartsTest {
                 click("word_status_KNOWN")
                 await { it.dictionaryPartStatus?.error != null }
                 assertRetained()
+                val pill = compose.onNodeWithTag("word_status_pill").getUnclippedBoundsInRoot()
+                val error =
+                    compose.onNodeWithTag("dictionary_part_status_error").getUnclippedBoundsInRoot()
+                assertEquals(pill.bottom.value + 12f, error.top.value, 1f)
                 sql.execSQL("DROP TRIGGER fail_parts_status")
                 click("dictionary_part_status_retry")
                 await { !pending() }
@@ -154,6 +165,32 @@ class DictionaryPartsTest {
                 sql.execSQL("DROP TRIGGER IF EXISTS fail_parts_status")
             }
         }
+    }
+
+    @Test
+    fun childHeaderStaysVisibleAtTheEndOfDefinitions() {
+        var wentBack = false
+        compose.setContent {
+            YomokuTheme {
+                ReaderWordPanel(
+                    surface = "公務員",
+                    status = VocabularyStatus.NEW,
+                    enabled = true,
+                    onClose = {},
+                    onStatus = {},
+                    frameId = 2UL,
+                    onBack = { wentBack = true },
+                ) {
+                    repeat(40) { index -> Text("Definition ${index + 1}") }
+                    Text("Last definition", Modifier.testTag("last_definition"))
+                }
+            }
+        }
+        compose.onNodeWithTag("last_definition").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("word_surface").assertIsDisplayed()
+        compose.onNodeWithTag("word_copy").assertIsDisplayed()
+        compose.onNodeWithTag("word_sheet_back").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(wentBack) }
     }
 
     @Test

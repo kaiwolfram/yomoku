@@ -11,6 +11,8 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.yomoku.shared.Event
@@ -24,6 +26,29 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class FeedbackScreenTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun sendScrollsAboveTheOpenKeyboard() {
+        compose.onNodeWithTag("navigation_settings").performClick()
+        compose.onNodeWithText("Give us feedback").performScrollTo().performClick()
+        compose.onNodeWithText("Bug report").performScrollTo().performClick()
+        compose.onNodeWithTag("feedback_title").performScrollTo().performTextInput("Import issue")
+        val message = compose.onNodeWithTag("feedback_message")
+        message.performScrollTo().performClick().performTextInput("Details")
+        val decor = compose.activity.window.decorView
+        val ime = WindowInsetsCompat.Type.ime()
+        compose.waitUntil(10_000) {
+            compose.runOnUiThread { ViewCompat.getRootWindowInsets(decor)?.isVisible(ime) == true }
+        }
+        val send = compose.onNodeWithTag("feedback_send").performScrollTo().assertIsDisplayed()
+        val bounds = send.fetchSemanticsNode()
+        val imeTop = compose.runOnUiThread {
+            decor.height - checkNotNull(ViewCompat.getRootWindowInsets(decor)).getInsets(ime).bottom
+        }
+        assertTrue(bounds.positionInWindow.y + bounds.size.height <= imeTop)
+        send.assertIsEnabled()
+        message.assertIsFocused()
+    }
 
     @Test
     fun nativeFeedbackRouteAndDraftSurviveActivityRecreation() {

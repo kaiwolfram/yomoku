@@ -53,6 +53,10 @@ internal fun VocabularyWordSheet(
                 dispatch(Event.ChooseDictionaryPart(checkNotNull(selection), it))
             }
         },
+        statusActions = {
+            VocabularyWordStatusRetry(view, dispatch)
+            DictionaryPartStatusRetry(view, dispatch)
+        },
     ) {
         val candidates = word.candidates
         if (candidates != null && !word.lookup.loading && word.lookup.error == null)
@@ -61,28 +65,17 @@ internal fun VocabularyWordSheet(
                 candidates,
                 lastSeenUnixMs =
                     if (part != null) part.row?.lastSeenUnixMs else word.row.lastSeenUnixMs,
-                action = { key ->
-                    AnkiEntryAction(
-                        view.ankiEntries.find { it.selection == selection && it.key == key },
-                        enabled,
-                        dispatch,
-                        ankiBrowser,
-                    )
-                },
-                notice = { key ->
-                    AnkiEntryNotice(
-                        view.ankiEntries.find { it.selection == selection && it.key == key },
-                        ankiBrowser,
-                    )
-                },
+                ankiSelection = selection,
+                ankiEntries = view.ankiEntries,
+                enabled = enabled,
+                dispatch = dispatch,
+                ankiBrowser = ankiBrowser,
             )
         else
             ReaderWordLookupState(word.error != null || word.lookup.error != null, enabled) {
                 if (part != null) dispatch(Event.RetryDictionaryPart(checkNotNull(selection)))
                 else dispatch(Event.RetryVocabularyWord)
             }
-        VocabularyWordStatusRetry(view, dispatch)
-        DictionaryPartStatusRetry(view, dispatch)
     }
 }
 

@@ -144,21 +144,20 @@ class AnkiEntryActionTest {
                         ReaderDictionary(
                             0UL,
                             candidates,
-                            action = { key ->
-                                val reading = (key as AnkiEntryKey.Word).reading
-                                AnkiEntryAction(
+                            ankiSelection = selection,
+                            ankiEntries =
+                                listOf(first, second).map { reading ->
                                     AnkiEntryView(
                                         selection,
-                                        key,
+                                        AnkiEntryKey.Word(1, reading),
                                         "生",
                                         entry.readings[reading.readingIndex.toInt()].text,
                                         if (reading == first) firstPhase.value
                                         else AnkiEntryPhase.Add,
-                                    ),
-                                    true,
-                                    events::add,
-                                )
-                            },
+                                    )
+                                },
+                            enabled = true,
+                            dispatch = events::add,
                         )
                     }
                 }
