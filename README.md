@@ -77,14 +77,14 @@ ID, version name, version code, and ABIs inside both APKs before signing. It wri
 `yomoku-<version>-universal.apk` to `.local/apks/`.
 
 ```sh
-tools/sign-android-release.sh 1.1.0-rc.1 /path/to/release-keystore.p12
+tools/sign-android-release.sh 1.1.0-rc.2 /path/to/release-keystore.p12
 ```
 
 After verification succeeds, install the signed APK for your device or emulator.
-This example installs the 1.1.0-rc.1 universal APK.
+This example installs the 1.1.0-rc.2 universal APK.
 
 ```sh
-"$ANDROID_HOME/platform-tools/adb" install -r .local/apks/yomoku-1.1.0-rc.1-universal.apk
+"$ANDROID_HOME/platform-tools/adb" install -r .local/apks/yomoku-1.1.0-rc.2-universal.apk
 ```
 
 ## Rust checks

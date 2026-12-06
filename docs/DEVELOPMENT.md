@@ -138,6 +138,11 @@ Check JNI library ELF LOAD alignment and run `zipalign -c -P 16 -v 4` on each
 release APK. Verify that release excludes `libandroid_app_probe.so` and debug probe
 classes. Never commit signing keys and obtain approval before signed publishing.
 
+Cold-launch the optimized universal APK on a disposable device after a fresh
+install and an in-place update from the previous release. Confirm the Library
+opens, a book saved before the update opens in the reader, and logcat shows no
+startup crash. Export a manual backup to exercise the native backup callback.
+
 ## Android trials
 
 Use an authorized device or a dedicated disposable AVD with an installed x86_64

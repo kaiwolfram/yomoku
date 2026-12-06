@@ -3,33 +3,9 @@
     native <methods>;
 }
 
--keep class app.yomoku.nativebridge.DictionaryProviderCallbacks {
-    static void free(long);
-    static long clone(long);
-    static long open_verified_dictionary(long);
-    static byte[] verified_word_dictionary_path(long);
-}
-
--keep class app.yomoku.nativebridge.EffectsListenerCallbacks {
-    static void free(long);
-    static long clone(long);
-    static void on_effects(long, byte[]);
-    static void on_error(long, int);
-}
-
--keep class app.yomoku.nativebridge.EpubAssetListenerCallbacks {
-    static void free(long);
-    static long clone(long);
-    static void on_asset(long, byte[], byte[]);
-    static void on_error(long, int);
-}
-
--keep class app.yomoku.nativebridge.EpubCoverListenerCallbacks {
-    static void free(long);
-    static long clone(long);
-    static void on_cover(long, byte[], byte[], byte[]);
-    static void on_no_cover(long);
-    static void on_error(long, int);
+# JNI_OnLoad resolves every generated callback class and its static entry points.
+-keep class app.yomoku.nativebridge.*Callbacks {
+    static <methods>;
 }
 
 -keep class app.yomoku.nativebridge.BoltFfiErrorBufferException {
