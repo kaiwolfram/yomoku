@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
@@ -173,6 +174,30 @@ class ReaderNavigationTest {
             } finally {
                 db.execSQL("DROP TRIGGER IF EXISTS fail_skip")
             }
+        }
+    }
+
+    @Test
+    fun pageJumpPersistsBothDirectionsWithoutCompletingPages() {
+        val id = openDocument()
+        database().use { db ->
+            val before = completions(db, id)
+            fun jump(page: String) {
+                compose.onNodeWithTag("page_counter").performScrollTo().performClick()
+                compose.onNodeWithTag("page_jump_input").performTextReplacement(page)
+                compose.onNodeWithTag("page_jump_go").performClick()
+                awaitReady()
+                assertTop()
+                assertEquals(page.toULong(), core().view.reader!!.pageNumber)
+                assertEquals(before, completions(db, id))
+            }
+            jump("3")
+            assertTrue(!core().view.reader!!.finishedAtLeastOnce)
+            val position = core().view.reader!!.position
+            compose.activityRule.scenario.recreate()
+            awaitReady()
+            assertEquals(position, core().view.reader!!.position)
+            jump("1")
         }
     }
 

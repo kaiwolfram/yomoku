@@ -1,9 +1,9 @@
 use crux_core::capability::Operation;
 use serde::{Deserialize, Serialize};
 
-// Match the Android form. These leave room in the relay message for JSON escaping and metadata.
-pub(crate) const MAX_FEEDBACK_TITLE_BYTES: usize = 256;
-pub(crate) const MAX_FEEDBACK_BODY_BYTES: usize = 2048;
+// Match the Android form. Count Unicode scalar values.
+pub(crate) const MAX_FEEDBACK_TITLE_CHARACTERS: usize = 256;
+pub(crate) const MAX_FEEDBACK_BODY_CHARACTERS: usize = 2048;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
@@ -39,6 +39,13 @@ pub enum FeedbackStatus {
     DeliveryFailed,
     SigningFailed,
     Sent,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefreshFeedbackRepository;
+
+impl Operation for RefreshFeedbackRepository {
+    type Output = ();
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

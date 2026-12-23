@@ -5,15 +5,18 @@ use yomoku_core::{
 };
 
 #[test]
-fn feedback_checks_utf8_byte_limits_before_publishing() {
+fn feedback_checks_unicode_character_limits_before_publishing() {
     let core = Core::<Yomoku>::new();
     core.process_event(Event::OpenSettings);
-    core.process_event(Event::OpenFeedback);
+    assert!(core
+        .process_event(Event::OpenFeedback)
+        .iter()
+        .any(|effect| matches!(effect, Effect::RefreshFeedbackRepository(_))));
 
     let draft = FeedbackDraft {
         category: FeedbackCategory::Feedback,
-        title: "あ".repeat(85) + "a",
-        body: "🙂".repeat(512),
+        title: "あ".repeat(255) + "a",
+        body: "🙂".repeat(2048),
         versions: None,
     };
     let send = |draft| Event::SendFeedback {
@@ -54,7 +57,10 @@ fn feedback_requires_settings_and_retains_the_original_event_time_on_retry() {
     assert!(core.process_event(Event::OpenFeedback).is_empty());
     assert!(core.process_event(send(draft.clone(), 42)).is_empty());
     core.process_event(Event::OpenSettings);
-    core.process_event(Event::OpenFeedback);
+    assert!(core
+        .process_event(Event::OpenFeedback)
+        .iter()
+        .any(|effect| matches!(effect, Effect::RefreshFeedbackRepository(_))));
     let mut blank = draft.clone();
     blank.body = "  ".into();
     assert!(core.process_event(send(blank, 42)).is_empty());

@@ -38,7 +38,7 @@ impl From<Effect> for ShellEffect {
             Effect::AnkiExportPreflight(request) => Self::AnkiExportPreflight(request),
             Effect::AnkiLive(request) => Self::AnkiLive(request),
             Effect::Storage(_) => unreachable!("storage effects are consumed by Rust middleware"),
-            Effect::PublishFeedback(_) => {
+            Effect::PublishFeedback(_) | Effect::RefreshFeedbackRepository(_) => {
                 unreachable!("feedback effects are consumed by Rust middleware")
             }
         }
@@ -47,7 +47,13 @@ impl From<Effect> for ShellEffect {
 
 /// Storage and feedback effects stay native. Render and typed Anki requests cross FFI.
 pub type EffectRouter = MapEffectLayer<
-    HandleEffectLayer<HandleEffectLayer<Core<Yomoku>, StorageEffects>, feedback::FeedbackEffects>,
+    HandleEffectLayer<
+        HandleEffectLayer<
+            HandleEffectLayer<Core<Yomoku>, StorageEffects>,
+            feedback::FeedbackEffects,
+        >,
+        feedback::RepositoryEffects,
+    >,
     ShellEffect,
 >;
 
@@ -65,9 +71,11 @@ pub fn effect_router(
 
 fn router(effects: StorageEffects) -> EffectRouter {
     let feedback = effects.feedback_effects();
+    let repository = effects.repository_effects();
     Core::<Yomoku>::new()
         .handle_effects_using(effects)
         .handle_effects_using(feedback)
+        .handle_effects_using(repository)
         .map_effect()
 }
 

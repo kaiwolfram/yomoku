@@ -32,6 +32,7 @@ mod effective_tests;
 
 pub(crate) enum Job {
     Backup(crate::BackupOperation, crate::backup::BackupCallback),
+    RefreshFeedbackRepository,
     Feedback(PublishFeedback, EffectResolver<FeedbackResult>),
     EpubCover(DocumentId, crate::epub_assets::CoverCallback),
     EpubAsset(
@@ -61,6 +62,10 @@ impl StorageEffects {
         crate::feedback::FeedbackEffects(self.sender.as_ref().clone())
     }
 
+    pub(crate) fn repository_effects(&self) -> crate::feedback::RepositoryEffects {
+        crate::feedback::RepositoryEffects(self.sender.as_ref().clone())
+    }
+
     pub fn new(
         path: PathBuf,
         loader: AnalyzerLoader,
@@ -87,10 +92,18 @@ impl StorageEffects {
             .spawn(move || {
                 let mut storage = None;
                 let mut dictionary = None;
-                let mut feedback_runtime = None;
+                let mut feedback_runtime: Option<crate::feedback::FeedbackRuntime> = None;
                 let mut imports = Imports::new(loader);
                 while let Ok(job) = receiver.recv() {
                     match job {
+                        Job::RefreshFeedbackRepository => {
+                            if feedback_runtime.is_none() {
+                                feedback_runtime = crate::feedback::FeedbackRuntime::new().ok();
+                            }
+                            if let Some(runtime) = &mut feedback_runtime {
+                                runtime.refresh();
+                            }
+                        }
                         Job::Feedback(operation, mut resolver) => {
                             let keys = (|| {
                                 if storage.is_none() {
@@ -106,15 +119,10 @@ impl StorageEffects {
                                 continue;
                             };
                             if feedback_runtime.is_none() {
-                                feedback_runtime = tokio::runtime::Builder::new_multi_thread()
-                                    .worker_threads(1)
-                                    .thread_name("yomoku-feedback")
-                                    .enable_all()
-                                    .build()
-                                    .ok();
+                                feedback_runtime = crate::feedback::FeedbackRuntime::new().ok();
                             }
-                            if let Some(runtime) = &feedback_runtime {
-                                runtime.spawn(crate::feedback::publish(operation, keys, resolver));
+                            if let Some(runtime) = &mut feedback_runtime {
+                                runtime.publish(operation, keys, resolver);
                             } else {
                                 resolver.resolve(FeedbackResult::DeliveryFailed);
                             }

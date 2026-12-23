@@ -455,6 +455,70 @@ fn previous_is_anchored_position_only() {
 }
 
 #[test]
+fn page_jump_uses_global_chapter_order_in_both_directions() {
+    use yomoku_core::document::ReaderDocument;
+
+    let core = Core::<Yomoku>::new();
+    let mut document: ReaderDocument = document("猫。").into();
+    document.chapters.push(ChapterText {
+        source_id: document.chapters[0].source_id,
+        chapter_id: 2.try_into().unwrap(),
+        text: "犬。".into(),
+    });
+    let mut effects = core.process_event(Event::OpenReader(document.document_id));
+    finish(
+        &core,
+        &mut effects,
+        StorageResult::Loaded(DocumentReaderSnapshot {
+            word_marker: None,
+            last_read_sequence: None,
+            typography: Default::default(),
+            analyses: document
+                .chapters
+                .iter()
+                .map(|chapter| ReaderChapterAnalysis {
+                    chapter_id: chapter.chapter_id,
+                    analysis: ReaderAnalysis::Missing,
+                })
+                .collect(),
+            document: document.clone(),
+            page_length: PageLength::default(),
+        }),
+    );
+    for target in [2, 1] {
+        let page = core.view().reader.unwrap();
+        let mut effects = core.process_event(Event::JumpToReaderPage {
+            document_id: page.document_id,
+            page: page.anchor,
+            position: page.position,
+            page_number: target,
+        });
+        let chapter = &document.chapters[target as usize - 1];
+        let position = ReadingPosition {
+            source_id: chapter.source_id,
+            chapter_id: chapter.chapter_id,
+            offset: TextOffset::START,
+        };
+        assert_eq!(
+            storage_operation(&effects),
+            StorageOperation::SaveReadingPosition {
+                document_id: document.document_id,
+                position,
+            }
+        );
+        document.reading_position = Some(position);
+        finish(
+            &core,
+            &mut effects,
+            StorageResult::PositionSaved(document.clone()),
+        );
+        let view = core.view();
+        assert_eq!(view.reader.unwrap().page_number, target);
+        assert!(view.completion_notice.is_none() && view.book_completion_notice.is_none());
+    }
+}
+
+#[test]
 fn previous_ignores_foreign_and_settings_callbacks() {
     let (core, mut document) = analyzed_reader();
     let first = core.view().reader.unwrap();

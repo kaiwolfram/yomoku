@@ -58,19 +58,19 @@ class FeedbackScreenTest {
         compose.onNodeWithText("Feature request").performClick()
         val title = compose.onNodeWithTag("feedback_title")
         val message = compose.onNodeWithTag("feedback_message")
-        val titleAtLimit = "あ".repeat(85) + "a"
-        val messageAtLimit = "🙂".repeat(512)
-        compose.onNodeWithText("Maximum 256 UTF-8 bytes").assertExists()
-        compose.onNodeWithText("Maximum 2048 UTF-8 bytes").assertExists()
+        val titleAtLimit = "あ".repeat(255) + "a"
+        val messageAtLimit = "🙂".repeat(2048)
+        compose.onNodeWithText("Maximum 256 characters").assertExists()
+        compose.onNodeWithText("Maximum 2048 characters").assertExists()
         title.performScrollTo().performTextInput(titleAtLimit)
         title.assertTextContains(titleAtLimit)
         title.performTextInput("a")
         title.assertTextContains(titleAtLimit)
         compose
-            .onNodeWithText("Edit exceeds the 256 UTF-8 byte limit. Previous text kept.")
+            .onNodeWithText("Edit exceeds the 256 character limit. Previous text kept.")
             .assertExists()
         title.performTextReplacement("A shorter title")
-        compose.onNodeWithText("Maximum 256 UTF-8 bytes").assertExists()
+        compose.onNodeWithText("Maximum 256 characters").assertExists()
         title.performTextReplacement(titleAtLimit)
 
         message.performScrollTo().performTextInput(messageAtLimit)
@@ -78,7 +78,7 @@ class FeedbackScreenTest {
         message.performTextInput("a")
         message.assertTextContains(messageAtLimit)
         compose
-            .onNodeWithText("Edit exceeds the 2048 UTF-8 byte limit. Previous text kept.")
+            .onNodeWithText("Edit exceeds the 2048 character limit. Previous text kept.")
             .assertExists()
 
         compose.activityRule.scenario.recreate()
@@ -162,7 +162,7 @@ class FeedbackScreenTest {
         message.performScrollTo().performSemanticsAction(SemanticsActions.PasteText) { it() }
         message.assertTextContains("Details")
         compose
-            .onNodeWithText("Edit exceeds the 2048 UTF-8 byte limit. Previous text kept.")
+            .onNodeWithText("Edit exceeds the 2048 character limit. Previous text kept.")
             .assertExists()
         send.performScrollTo().assertTextEquals("Retry").performClick()
         assertEquals(events[0].draft, events[1].draft)

@@ -1,6 +1,7 @@
 package app.yomoku
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -39,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.yomoku.shared.DocumentError
@@ -357,6 +361,23 @@ internal fun ReaderScreen(
     val currentCanAdvance by rememberUpdatedState(canAdvance)
     val currentCanGoBack by rememberUpdatedState(canGoBack)
     var skipMenuOpen by remember(navigationKey, canNavigate) { mutableStateOf(false) }
+    var jumpDialogOpen by remember(navigationKey, canNavigate) { mutableStateOf(false) }
+    val currentCanNavigate by rememberUpdatedState(canNavigate)
+    if (jumpDialogOpen && page != null) {
+        PageJumpDialog(
+            page.pageNumber,
+            page.totalPages,
+            onDismiss = { jumpDialogOpen = false },
+            onJump = { target ->
+                jumpDialogOpen = false
+                if (currentCanNavigate && currentKey == navigationKey) {
+                    dispatch(
+                        Event.JumpToReaderPage(page.documentId, page.anchor, page.position, target)
+                    )
+                }
+            },
+        )
+    }
     var finishCenter by remember { mutableStateOf<Offset?>(null) }
     val next = {
         if (canAdvance && currentCanAdvance && currentKey == navigationKey) {
@@ -408,14 +429,29 @@ internal fun ReaderScreen(
                         Text(stringResource(R.string.previous_page))
                     }
                 }
-                Text(
-                    stringResource(
-                        R.string.page_counter,
-                        page.pageNumber.toLong(),
-                        page.totalPages.toLong(),
-                    ),
-                    modifier = Modifier.testTag("page_counter"),
-                )
+                Box(
+                    modifier =
+                        Modifier.testTag("page_counter")
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clickable(
+                                enabled = canNavigate && page.totalPages > 1UL,
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.go_to_page),
+                                onClick = {
+                                    if (currentCanNavigate && currentKey == navigationKey)
+                                        jumpDialogOpen = true
+                                },
+                            ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(
+                            R.string.page_counter,
+                            page.pageNumber.toLong(),
+                            page.totalPages.toLong(),
+                        )
+                    )
+                }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                     Box {
                         Box(
@@ -483,6 +519,47 @@ internal fun ReaderScreen(
             }
         }
     }
+}
+
+@Composable
+private fun PageJumpDialog(
+    currentPage: ULong,
+    totalPages: ULong,
+    onDismiss: () -> Unit,
+    onJump: (ULong) -> Unit,
+) {
+    var input by remember { mutableStateOf("") }
+    val target = input.toULongOrNull()
+    val valid = target != null && target in 1UL..totalPages && target != currentPage
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.go_to_page)) },
+        text = {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                label = { Text(stringResource(R.string.page_number_label)) },
+                supportingText = {
+                    Text(stringResource(R.string.page_number_range, totalPages.toLong()))
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.testTag("page_jump_input"),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { target?.let(onJump) },
+                enabled = valid,
+                modifier = Modifier.testTag("page_jump_go"),
+            ) {
+                Text(stringResource(R.string.go))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
 }
 
 @Composable

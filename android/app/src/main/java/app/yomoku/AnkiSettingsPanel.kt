@@ -92,9 +92,6 @@ internal fun AnkiSettingsPanel(
         val decks = discovery.decks.filter { !it.filtered }
         if (discovery is AnkiDeckDiscoveryState.Ready) {
             if (decks.isEmpty()) Text(stringResource(R.string.anki_settings_no_available_decks))
-            if (settings.defaultDeckId != null && decks.none { it.id == settings.defaultDeckId }) {
-                Text(stringResource(R.string.anki_settings_missing_deck))
-            }
         }
         val selectionEnabled = ready && !setupBusy && discovery is AnkiDeckDiscoveryState.Ready
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -141,7 +138,9 @@ internal fun AnkiModelSetupPanel(phase: app.yomoku.shared.AnkiSetupPhase) {
             app.yomoku.shared.AnkiSetupPhase.Ready -> return
             app.yomoku.shared.AnkiSetupPhase.Missing -> R.string.anki_model_missing
             app.yomoku.shared.AnkiSetupPhase.Checking -> return
-            is app.yomoku.shared.AnkiSetupPhase.Failed -> phase.value.messageResource()
+            is app.yomoku.shared.AnkiSetupPhase.Failed ->
+                if (phase.value == app.yomoku.shared.AnkiExportError.DECKUNAVAILABLE) return
+                else phase.value.messageResource()
             else -> return
         }
     Column(Modifier.testTag("anki_model_setup"), verticalArrangement = Arrangement.spacedBy(8.dp)) {

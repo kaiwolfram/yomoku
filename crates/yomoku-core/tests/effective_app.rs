@@ -605,6 +605,51 @@ fn accepted_failed_completion_blocks_typography_and_imports_until_explicit_retry
 }
 
 #[test]
+fn page_jump_validates_destination_and_preserves_projection_on_failure() {
+    let f = Fixture::new(true);
+    f.load();
+    let before = f.core.view();
+    let page = before.reader.clone().unwrap();
+    let jump = |page_number| Event::JumpToReaderPage {
+        document_id: page.document_id,
+        page: page.anchor,
+        position: page.position,
+        page_number,
+    };
+    for invalid in [0, page.page_number, page.total_pages + 1, u64::MAX] {
+        assert!(f.core.process_event(jump(invalid)).is_empty());
+    }
+    let mut effects = f.core.process_event(jump(page.total_pages));
+    let StorageOperation::SaveReadingPosition {
+        position,
+        document_id,
+    } = operation(&effects)
+    else {
+        panic!("jump must only save position");
+    };
+    assert_eq!(document_id, page.document_id);
+    assert!(f.core.process_event(jump(page.total_pages)).is_empty());
+    resolve(
+        &f.core,
+        &mut effects,
+        StorageResult::Failed(DocumentError::Unavailable),
+    );
+    assert_eq!(f.core.view().reader, before.reader);
+    assert_eq!(
+        f.core.view().effective_reader_tokens,
+        before.effective_reader_tokens
+    );
+    let mut retry = f.core.process_event(jump(page.total_pages));
+    let mut document = f.document.clone();
+    document.reading_position = Some(position);
+    resolve(&f.core, &mut retry, StorageResult::PositionSaved(document));
+    let after = f.core.view();
+    assert_eq!(after.reader.unwrap().page_number, page.total_pages);
+    assert!(after.completion_notice.is_none() && after.book_completion_notice.is_none());
+    assert!(f.core.process_event(jump(1)).is_empty());
+}
+
+#[test]
 fn skip_saves_only_next_position_retries_and_rejects_busy_stale_and_final_actions() {
     let f = Fixture::new(true);
     f.load();

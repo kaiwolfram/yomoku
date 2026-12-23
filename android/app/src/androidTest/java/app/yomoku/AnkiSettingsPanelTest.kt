@@ -188,6 +188,9 @@ class AnkiSettingsPanelTest {
                 AnkiSettingsPanel(settings.value, discovery.value, events::add, {})
                 AnkiModelSetupPanel(AnkiSetupPhase.Checking)
                 AnkiModelSetupPanel(AnkiSetupPhase.Unchecked)
+                AnkiModelSetupPanel(
+                    AnkiSetupPhase.Failed(app.yomoku.shared.AnkiExportError.DECKUNAVAILABLE)
+                )
             }
         }
         compose.runOnUiThread {
@@ -211,7 +214,7 @@ class AnkiSettingsPanelTest {
         compose.onNodeWithText("No regular decks are available in AnkiDroid.").assertExists()
         compose
             .onNodeWithText("The saved deck is missing or filtered. Choose another deck.")
-            .assertExists()
+            .assertDoesNotExist()
         compose.onNodeWithTag("anki_settings_deck").assertDoesNotExist()
         compose.onNodeWithTag("anki_deck_${Long.MAX_VALUE}").assertDoesNotExist()
         assertTrue(events.isEmpty())

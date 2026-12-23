@@ -1,10 +1,16 @@
 use std::{collections::BTreeSet, future::ready, sync::mpsc::Sender, time::Duration};
 
 use crux_core::middleware::{EffectMiddleware, EffectResolver};
-use futures::{stream::FuturesUnordered, StreamExt};
+use futures::{
+    future::{BoxFuture, Shared},
+    stream::FuturesUnordered,
+    FutureExt, StreamExt,
+};
 use nostr_sdk::prelude::*;
 use tokio::time::{timeout, timeout_at, Instant};
-use yomoku_core::feedback::{FeedbackCategory, FeedbackResult, PublishFeedback};
+use yomoku_core::feedback::{
+    FeedbackCategory, FeedbackResult, PublishFeedback, RefreshFeedbackRepository,
+};
 
 use crate::storage::Job;
 
@@ -27,9 +33,74 @@ impl EffectMiddleware for FeedbackEffects {
     }
 }
 
-pub(crate) async fn publish(
+pub struct RepositoryEffects(pub(crate) Sender<Job>);
+
+impl EffectMiddleware for RepositoryEffects {
+    type Op = RefreshFeedbackRepository;
+
+    fn try_process_effect(&self, _: Self::Op, _: EffectResolver<()>) {
+        assert!(
+            self.0.send(Job::RefreshFeedbackRepository).is_ok(),
+            "storage worker exited unexpectedly"
+        );
+    }
+}
+
+type Discovery = Shared<BoxFuture<'static, Option<Event>>>;
+
+pub(crate) struct FeedbackRuntime {
+    runtime: tokio::runtime::Runtime,
+    discovery: Option<Discovery>,
+}
+
+impl FeedbackRuntime {
+    pub(crate) fn new() -> std::io::Result<Self> {
+        Ok(Self {
+            runtime: tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .thread_name("yomoku-feedback")
+                .enable_all()
+                .build()?,
+            discovery: None,
+        })
+    }
+
+    pub(crate) fn refresh(&mut self) {
+        let cached = match &self.discovery {
+            Some(discovery) => match discovery.peek() {
+                Some(cached) => cached.clone(),
+                None => return,
+            },
+            None => None,
+        };
+        let owner = PublicKey::from_hex(OWNER).expect("Yomoku owner public key");
+        let bootstrap = RelayUrl::parse(BOOTSTRAP_RELAY).expect("ngit relay URL");
+        let discovery = async move { refresh_announcement(owner, &bootstrap, cached).await }
+            .boxed()
+            .shared();
+        self.runtime.spawn(discovery.clone());
+        self.discovery = Some(discovery);
+    }
+
+    pub(crate) fn publish(
+        &mut self,
+        operation: PublishFeedback,
+        keys: Keys,
+        resolver: EffectResolver<FeedbackResult>,
+    ) {
+        if self.discovery.is_none() {
+            self.refresh();
+        }
+        let discovery = self.discovery.clone().expect("started discovery");
+        self.runtime
+            .spawn(publish(operation, keys, discovery, resolver));
+    }
+}
+
+async fn publish(
     operation: PublishFeedback,
     keys: Keys,
+    discovery: Discovery,
     mut resolver: EffectResolver<FeedbackResult>,
 ) {
     let owner = PublicKey::from_hex(OWNER).expect("Yomoku owner public key");
@@ -38,7 +109,11 @@ pub(crate) async fn publish(
         resolver.resolve(FeedbackResult::SigningFailed);
         return;
     };
-    deliver(&event, owner, &bootstrap, |result| resolver.resolve(result)).await;
+    let announcement = discovery.await;
+    deliver_to_targets(&event, &bootstrap, announcement.as_ref(), |result| {
+        resolver.resolve(result)
+    })
+    .await;
 }
 
 fn issue(operation: &PublishFeedback, owner: PublicKey, keys: &Keys) -> Option<Event> {
@@ -67,12 +142,14 @@ fn issue(operation: &PublishFeedback, owner: PublicKey, keys: &Keys) -> Option<E
             Tag::public_key(owner),
             Tag::custom("subject", [draft.title.as_str()]),
             Tag::hashtag(label),
+            Tag::custom("client", ["yomoku"]),
         ])
         .custom_created_at(Timestamp::from_secs(operation.created_at))
         .finalize(keys)
         .ok()
 }
 
+#[cfg(test)]
 async fn deliver(
     event: &Event,
     owner: PublicKey,
@@ -80,11 +157,31 @@ async fn deliver(
     report: impl FnOnce(FeedbackResult),
 ) {
     let client = Client::new();
-    let announcement = discover(&client, owner, bootstrap).await;
-    let targets = publication_targets(bootstrap, announcement.as_ref());
+    let announcement = discover(&client, owner, bootstrap, None).await;
+    send_to_targets(&client, event, bootstrap, announcement.as_ref(), report).await;
+}
+
+async fn deliver_to_targets(
+    event: &Event,
+    bootstrap: &RelayUrl,
+    announcement: Option<&Event>,
+    report: impl FnOnce(FeedbackResult),
+) {
+    let client = Client::new();
+    send_to_targets(&client, event, bootstrap, announcement, report).await;
+}
+
+async fn send_to_targets(
+    client: &Client,
+    event: &Event,
+    bootstrap: &RelayUrl,
+    announcement: Option<&Event>,
+    report: impl FnOnce(FeedbackResult),
+) {
+    let targets = publication_targets(bootstrap, announcement);
     let mut sends: FuturesUnordered<_> = targets
         .iter()
-        .map(|target| timeout(PUBLISH_TIMEOUT, publish_to(&client, target, event)))
+        .map(|target| timeout(PUBLISH_TIMEOUT, publish_to(client, target, event)))
         .collect();
     let acknowledged = (&mut sends)
         .any(|result| ready(matches!(result, Ok(true))))
@@ -100,7 +197,29 @@ async fn deliver(
     client.shutdown().await;
 }
 
-async fn discover(client: &Client, owner: PublicKey, bootstrap: &RelayUrl) -> Option<Event> {
+async fn refresh_announcement(
+    owner: PublicKey,
+    bootstrap: &RelayUrl,
+    cached: Option<Event>,
+) -> Option<Event> {
+    let client = Client::new();
+    let latest = discover(&client, owner, bootstrap, cached.as_ref()).await;
+    client.shutdown().await;
+    latest.or(cached)
+}
+
+async fn discover(
+    client: &Client,
+    owner: PublicKey,
+    bootstrap: &RelayUrl,
+    cached: Option<&Event>,
+) -> Option<Event> {
+    let since = match cached {
+        Some(event) => Some(Timestamp::from_secs(
+            event.created_at.as_secs().checked_add(1)?,
+        )),
+        None => None,
+    };
     let deadline = Instant::now() + DISCOVERY_TIMEOUT;
     let relay = match timeout_at(deadline, connect(client, bootstrap, DISCOVERY_TIMEOUT)).await {
         Ok(relay) => relay?,
@@ -111,11 +230,14 @@ async fn discover(client: &Client, owner: PublicKey, bootstrap: &RelayUrl) -> Op
             return None;
         }
     };
-    let filter = Filter::new()
+    let mut filter = Filter::new()
         .kind(Kind::GitRepoAnnouncement)
         .author(owner)
         .identifier(REPOSITORY)
         .limit(1);
+    if let Some(since) = since {
+        filter = filter.since(since);
+    }
     let mut latest = None;
     let _ = timeout_at(deadline, async {
         let Ok(mut events) = relay.stream_events(filter).await else {
@@ -125,6 +247,7 @@ async fn discover(client: &Client, owner: PublicKey, bootstrap: &RelayUrl) -> Op
             if event.kind == Kind::GitRepoAnnouncement
                 && event.pubkey == owner
                 && event.tags.identifier().as_deref() == Some(REPOSITORY)
+                && since.is_none_or(|since| event.created_at >= since)
                 && event.verify().is_ok()
                 // The SDK orders newest first and breaks ties by lowest ID.
                 && latest.as_ref().is_none_or(|previous| event < *previous)
@@ -221,6 +344,7 @@ mod tests {
                 ["p", OWNER],
                 ["subject", "読み込み"],
                 ["t", "bug"],
+                ["client", "yomoku"],
             ]
         );
         assert_eq!(
@@ -375,6 +499,76 @@ mod tests {
             .send(Message::Text(message.as_json().into()))
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn cached_announcement_requests_only_newer_events_and_survives_empty_refresh() {
+        let owner = Keys::generate();
+        let cached = announcement(&owner, ["wss://old.example"]);
+        let (listener, bootstrap_url) = relay_listener().await;
+        let expected = cached.created_at.as_secs() + 1;
+        let old = cached.clone();
+        let server = tokio::spawn(async move {
+            let mut socket = accept_relay(listener).await;
+            let ClientMessage::Req {
+                subscription_id,
+                filters,
+                ..
+            } = next_relay_request(&mut socket).await
+            else {
+                panic!("expected announcement request");
+            };
+            assert_eq!(filters[0].since, Some(Timestamp::from_secs(expected)));
+            let subscription_id = subscription_id.into_owned();
+            send_relay_message(
+                &mut socket,
+                RelayMessage::event(subscription_id.clone(), old),
+            )
+            .await;
+            send_relay_message(&mut socket, RelayMessage::eose(subscription_id)).await;
+        });
+        let result =
+            refresh_announcement(owner.public_key(), &bootstrap_url, Some(cached.clone())).await;
+        assert_eq!(result.unwrap().id, cached.id);
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn newer_announcement_replaces_cached_relays_for_publication() {
+        let owner = Keys::generate();
+        let cached = announcement(&owner, ["wss://old.example"]);
+        let bootstrap = LocalRelay::builder().write_policy(RejectIssues).build();
+        bootstrap.run().await.unwrap();
+        let bootstrap_url = bootstrap.url().await;
+        let advertised = MockRelay::run().await.unwrap();
+        let advertised_url = advertised.url().await;
+        let newer = EventBuilder::new(Kind::GitRepoAnnouncement, "")
+            .tags([
+                Tag::identifier(REPOSITORY),
+                Tag::custom("relays", [advertised_url.as_str()]),
+            ])
+            .custom_created_at(Timestamp::from_secs(cached.created_at.as_secs() + 1))
+            .finalize(&owner)
+            .unwrap();
+        let client = Client::new();
+        assert!(publish_to(&client, &bootstrap_url, &newer).await);
+        let refreshed = refresh_announcement(owner.public_key(), &bootstrap_url, Some(cached))
+            .await
+            .unwrap();
+        assert_eq!(refreshed.id, newer.id);
+        let event = issue(
+            &draft(FeedbackCategory::Feedback),
+            owner.public_key(),
+            &Keys::generate(),
+        )
+        .unwrap();
+        let mut result = None;
+        deliver_to_targets(&event, &bootstrap_url, Some(&refreshed), |outcome| {
+            result = Some(outcome)
+        })
+        .await;
+        assert_eq!(result, Some(FeedbackResult::Sent));
+        client.shutdown().await;
     }
 
     #[tokio::test]

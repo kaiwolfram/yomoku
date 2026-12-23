@@ -159,6 +159,26 @@ class EffectiveReaderNavigationTest {
     }
 
     @Test
+    fun pageCounterOpensDialogAndDispatchesPositionOnlyJump() {
+        show()
+        click("page_counter")
+        val input = compose.onNodeWithTag("page_jump_input")
+        val go = compose.onNodeWithTag("page_jump_go")
+        go.assertIsNotEnabled()
+        for (invalid in listOf("0", "2", "4", "999999999999999999999999")) {
+            input.performTextReplacement(invalid)
+            go.assertIsNotEnabled()
+        }
+        input.performTextReplacement("3")
+        go.assertIsEnabled().performClick()
+        val page = frame.value.reader!!
+        assertEquals(
+            Event.JumpToReaderPage(page.documentId, page.anchor, page.position, 3UL),
+            events.single(),
+        )
+    }
+
+    @Test
     fun navigationButtonsAlignToEdgesAndCounterStaysCenteredForNextAndFinish() {
         show()
         for (number in listOf(2UL, 3UL)) {

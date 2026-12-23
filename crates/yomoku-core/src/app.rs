@@ -33,7 +33,9 @@ use crate::{
         EffectiveReaderSelection, EffectiveReaderSession, EffectiveReaderWordState,
         EffectiveStatusState,
     },
-    feedback::{FeedbackDraft, FeedbackResult, FeedbackStatus, PublishFeedback},
+    feedback::{
+        FeedbackDraft, FeedbackResult, FeedbackStatus, PublishFeedback, RefreshFeedbackRepository,
+    },
     imports::{EpubImport, SrtImport, TxtImport},
     library::{valid_document_title, LibraryRenameState, LibrarySort, LibraryWordDistribution},
     pagination::{PageLayout, PageLength, ReadingPosition},
@@ -298,6 +300,13 @@ pub enum Event {
         created_at: u64,
     },
     DismissFeedbackSent,
+    /// Position-only navigation to a one-based logical page.
+    JumpToReaderPage {
+        document_id: DocumentId,
+        page: TextAnchor,
+        position: ReadingPosition,
+        page_number: u64,
+    },
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
     AnkiEntryChecked(
@@ -441,6 +450,7 @@ pub enum Effect {
     AnkiExportPreflight(crate::anki::AnkiPreflightOperation),
     AnkiLive(crate::anki::AnkiLiveOperation),
     PublishFeedback(PublishFeedback),
+    RefreshFeedbackRepository(RefreshFeedbackRepository),
 }
 
 #[derive(Default)]
@@ -524,9 +534,15 @@ impl App for Yomoku {
             document_id,
             page,
             position,
+        }
+        | Event::JumpToReaderPage {
+            document_id,
+            page,
+            position,
+            ..
         } = event
         {
-            let skip = matches!(event, Event::SkipReaderPage { .. });
+            let skip = !matches!(event, Event::PreviousReaderPage { .. });
             if model.storage_busy()
                 || model.effective_mutation_pending()
                 || model.deferred_reader_event.is_some()
@@ -552,7 +568,12 @@ impl App for Yomoku {
                 .page_at(chapter, position)
                 .ok()
                 .and_then(|index| {
-                    if skip {
+                    if let Event::JumpToReaderPage { page_number, .. } = event {
+                        page_number
+                            .checked_sub(1)
+                            .and_then(|number| usize::try_from(number).ok())
+                            .filter(|target| *target != index)
+                    } else if skip {
                         index.checked_add(1)
                     } else {
                         index.checked_sub(1)
@@ -683,7 +704,8 @@ impl App for Yomoku {
                 }
                 Some(StorageOperation::SavePageLength(*length))
             }
-            Event::SkipReaderPage { document_id, .. } => {
+            Event::SkipReaderPage { document_id, .. }
+            | Event::JumpToReaderPage { document_id, .. } => {
                 Some(StorageOperation::SaveReadingPosition {
                     document_id: *document_id,
                     position: skip_position.expect("validated skip destination"),
@@ -1083,6 +1105,7 @@ impl App for Yomoku {
             Event::RetryReaderCompletion
             | Event::PreviousReaderPage { .. }
             | Event::SkipReaderPage { .. }
+            | Event::JumpToReaderPage { .. }
             | Event::CompleteEffectiveReaderPage { .. }
             | Event::LoadEffectiveReaderWord(_)
             | Event::SetEffectiveReaderStatus { .. }

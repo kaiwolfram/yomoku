@@ -1,7 +1,7 @@
 use super::*;
 use crate::feedback::{
-    FeedbackCategory, FeedbackResult, FeedbackStatus, PublishFeedback, MAX_FEEDBACK_BODY_BYTES,
-    MAX_FEEDBACK_TITLE_BYTES,
+    FeedbackCategory, FeedbackResult, FeedbackStatus, PublishFeedback, RefreshFeedbackRepository,
+    MAX_FEEDBACK_BODY_CHARACTERS, MAX_FEEDBACK_TITLE_CHARACTERS,
 };
 
 impl Yomoku {
@@ -17,6 +17,11 @@ impl Yomoku {
                     return Some(Command::done());
                 }
                 model.feedback_status = Some(FeedbackStatus::Editing);
+                return Some(
+                    Command::notify_shell(RefreshFeedbackRepository)
+                        .build()
+                        .then(render::render()),
+                );
             }
             Event::CloseFeedback | Event::CloseSettings if open => {
                 if model.feedback_status == Some(FeedbackStatus::Sending) {
@@ -44,8 +49,8 @@ impl Yomoku {
                             | FeedbackStatus::DeliveryFailed
                             | FeedbackStatus::SigningFailed
                     )
-                ) || draft.title.len() > MAX_FEEDBACK_TITLE_BYTES
-                    || draft.body.len() > MAX_FEEDBACK_BODY_BYTES
+                ) || draft.title.chars().count() > MAX_FEEDBACK_TITLE_CHARACTERS
+                    || draft.body.chars().count() > MAX_FEEDBACK_BODY_CHARACTERS
                     || draft.title.trim().is_empty()
                     || draft.title.contains(['\n', '\r'])
                     || draft.body.trim().is_empty()
@@ -61,11 +66,18 @@ impl Yomoku {
                     .filter(|attempt| attempt.draft == draft)
                     .map_or(*created_at, |attempt| attempt.created_at);
                 let operation = PublishFeedback { draft, created_at };
+                let retry = model.feedback_attempt.is_some();
                 model.feedback_attempt = Some(operation.clone());
                 model.feedback_status = Some(FeedbackStatus::Sending);
-                return Some(render::render().and(
-                    Command::request_from_shell(operation).then_send(Event::FeedbackFinished),
-                ));
+                let send = render::render()
+                    .and(Command::request_from_shell(operation).then_send(Event::FeedbackFinished));
+                return Some(if retry {
+                    Command::notify_shell(RefreshFeedbackRepository)
+                        .build()
+                        .then(send)
+                } else {
+                    send
+                });
             }
             Event::FeedbackFinished(result) => {
                 if model.feedback_status != Some(FeedbackStatus::Sending) {
