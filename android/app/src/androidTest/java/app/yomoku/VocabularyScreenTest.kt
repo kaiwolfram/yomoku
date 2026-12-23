@@ -713,7 +713,7 @@ class VocabularyScreenTest {
 }
 
 private fun vocabularyRow(id: Long) =
-    VocabularyRow(VocabularyId(id), "語$id", VocabularyStatus.NEW, 1L, 0UL)
+    VocabularyRow(VocabularyId(id), "語$id", VocabularyStatus.NEW, 1L, 0UL, bookmarked = false)
 
 private fun vocabularyView() =
     ViewModel(
@@ -723,7 +723,7 @@ private fun vocabularyView() =
         ankiEntries = emptyList(),
         vocabulary =
             VocabularyState(
-                VocabularyQuery("", emptyList(), VocabularySort.NEWEST),
+                VocabularyQuery("", emptyList(), VocabularySort.NEWEST, false),
                 rows = emptyList(),
                 loading = false,
             ),

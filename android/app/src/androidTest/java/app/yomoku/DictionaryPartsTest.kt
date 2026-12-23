@@ -194,6 +194,87 @@ class DictionaryPartsTest {
     }
 
     @Test
+    fun bookmarksRegisterExactPartsAndFilterVocabulary() {
+        compose.runOnUiThread {
+            core = CoreSession(":memory:", sudachiDictionaryProvider(instrumentation.targetContext))
+        }
+        try {
+            await { it.pageLength != null }
+            send(Event.CreatePaste("国家公務員。"))
+            await { it.documents.size == 1 }
+            send(Event.OpenReader(core.view.documents.single().documentId))
+            await { it.reader != null }
+            compose.setContent {
+                YomokuTheme { YomokuApp(core.view, core.sessionKey, core::dispatch) }
+            }
+            await { it.effectiveReaderTokens != null }
+            val token = core.view.effectiveReaderTokens!!.tokens.single { it.surface == "国家公務員" }
+            val text =
+                compose
+                    .onNodeWithTag("reader_text")
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.Text]
+                    .single()
+            val link =
+                text
+                    .getLinkAnnotations(0, text.length)
+                    .single {
+                        (it.item as? androidx.compose.ui.text.LinkAnnotation.Clickable)?.tag ==
+                            "reader_token_${token.segmentIndex}"
+                    }
+                    .item
+            compose.runOnUiThread { link.linkInteractionListener!!.onClick(link) }
+            await { it.effectiveReaderWord?.details != null }
+            val root = core.view.effectiveReaderWord!!.details!!
+            val bookmark = compose.onNodeWithTag("word_bookmark")
+            bookmark.assertContentDescriptionEquals("Bookmark word").performClick()
+            await { it.effectiveReaderWord?.details?.bookmarked == true }
+            bookmark.assertContentDescriptionEquals("Remove bookmark")
+            assertEquals(root.lookup, core.view.effectiveReaderWord!!.details!!.lookup)
+            assertEquals(root.encountered, core.view.effectiveReaderWord!!.details!!.encountered)
+
+            choose("公務員")
+            assertNull(core.view.effectiveReaderWord!!.details!!.lookup.part!!.row)
+            bookmark.assertContentDescriptionEquals("Bookmark word").performClick()
+            await { it.effectiveReaderWord?.details?.lookup?.part?.row?.bookmarked == true }
+            val part = core.view.effectiveReaderWord!!.details!!.lookup.part!!.row!!
+            assertEquals(VocabularyStatus.NEW, part.status)
+            assertEquals(0UL, part.encounteredCount)
+            bookmark.assertContentDescriptionEquals("Remove bookmark")
+            click("word_sheet_back")
+            bookmark.assertContentDescriptionEquals("Remove bookmark")
+            send(Event.DismissReaderWord)
+            send(Event.CloseDocument)
+            await { it.reader == null }
+            send(Event.SelectDestination(Destination.VOCABULARY))
+            await { it.vocabulary.matchingCount == 2UL }
+            click("vocabulary_bookmarked")
+            await { it.vocabulary.query.bookmarkedOnly && it.vocabulary.matchingCount == 2UL }
+            compose.onNodeWithTag("vocabulary_bookmarked").assertIsSelected()
+            click("vocabulary_row_${part.id.value}")
+            await { it.vocabulary.word?.candidates != null }
+            bookmark.assertContentDescriptionEquals("Remove bookmark").performClick()
+            await {
+                it.vocabulary.matchingCount == 1UL && it.vocabulary.word?.row?.bookmarked == false
+            }
+            bookmark.assertContentDescriptionEquals("Bookmark word")
+            compose.onNodeWithTag("word_surface").assertTextEquals("公務員")
+            send(Event.DismissVocabularyWord)
+            click("vocabulary_bookmarked")
+            await { !it.vocabulary.query.bookmarkedOnly && it.vocabulary.matchingCount == 2UL }
+            assertEquals(
+                part.copy(bookmarked = false),
+                core.view.vocabulary.rows.single { it.id == part.id },
+            )
+        } finally {
+            compose.runOnUiThread {
+                compose.activity.setContent {}
+                core.close()
+            }
+        }
+    }
+
+    @Test
     fun readerAndVocabularyDrillDownSaveExactPartsAndRestoreParents() {
         val directory =
             File(instrumentation.targetContext.noBackupFilesDir, "parts-${System.nanoTime()}")

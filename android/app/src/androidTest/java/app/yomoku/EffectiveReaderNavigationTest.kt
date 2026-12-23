@@ -67,7 +67,12 @@ class EffectiveReaderNavigationTest {
             ankiEntries = emptyList(),
             vocabulary =
                 VocabularyState(
-                    VocabularyQuery("", VocabularyStatus.entries.toList(), VocabularySort.NEWEST),
+                    VocabularyQuery(
+                        "",
+                        VocabularyStatus.entries.toList(),
+                        VocabularySort.NEWEST,
+                        false,
+                    ),
                     rows = emptyList(),
                     loading = false,
                 ),

@@ -102,7 +102,7 @@ class StatisticsScreenTest {
                 )
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("statistics_timeframe").assertTextContains("Today")
+        compose.onNodeWithTag("statistics_timeframe").assertTextContains("Last 24h")
         assertEquals(y, vertical(), 0.5f)
     }
 
@@ -136,7 +136,7 @@ class StatisticsScreenTest {
                     )
             )
         render()
-        compose.onNodeWithTag("statistics_timeframe").assertTextContains("Today").performClick()
+        compose.onNodeWithTag("statistics_timeframe").assertTextContains("Last 24h").performClick()
         val today = compose.onNodeWithTag("statistics_timeframe_TODAY").assertIsSelected()
         val lastWeek = compose.onNodeWithTag("statistics_timeframe_LASTWEEK")
         assertTrue(today.getUnclippedBoundsInRoot().top < lastWeek.getUnclippedBoundsInRoot().top)
@@ -500,7 +500,12 @@ private fun statisticsView(
         ankiEntries = emptyList(),
         vocabulary =
             VocabularyState(
-                VocabularyQuery("", VocabularyStatus.entries.toList(), VocabularySort.NEWEST),
+                VocabularyQuery(
+                    "",
+                    VocabularyStatus.entries.toList(),
+                    VocabularySort.NEWEST,
+                    false,
+                ),
                 rows = emptyList(),
                 loading = false,
             ),

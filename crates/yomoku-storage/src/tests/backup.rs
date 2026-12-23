@@ -108,6 +108,17 @@ fn compact_wal_snapshot_restores_every_table_and_id_sequence() {
         .save_anki_default_deck(Some(7.try_into().unwrap()))
         .unwrap();
 
+    let surface = yomoku_core::vocabulary::Surface::new("猫").unwrap();
+    let entry = storage.vocabulary_entry(&surface).unwrap().unwrap();
+    storage
+        .set_word_bookmark(&yomoku_core::vocabulary::WordBookmarkCommand {
+            surface,
+            expected_id: Some(entry.id),
+            bookmarked: true,
+            occurred_at_unix_ms: 40,
+        })
+        .unwrap()
+        .unwrap();
     storage.create_backup_snapshot(&snapshot.path()).unwrap();
     let source_db = &storage.connection;
     for table in [
@@ -155,10 +166,22 @@ fn old_release_snapshot_migrates_and_corrupt_candidates_leave_destination_intact
     migrate(&mut old, &MIGRATIONS[..1]).unwrap();
     old.execute("UPDATE statistics_settings SET timeframe = 'last_week'", [])
         .unwrap();
+    old.execute(
+        "INSERT INTO vocabulary (surface, status, registered_at_unix_ms) VALUES ('犬', 'known', 1)",
+        [],
+    )
+    .unwrap();
     drop(old);
     Storage::restore_backup_snapshot(&target.path(), &snapshot.path()).unwrap();
     let restored = Storage::open(target.path()).unwrap();
-    assert_eq!(restored.schema_version().unwrap(), 3);
+    assert_eq!(restored.schema_version().unwrap(), 4);
+    assert!(
+        !restored
+            .vocabulary_entry(&yomoku_core::vocabulary::Surface::new("犬").unwrap())
+            .unwrap()
+            .unwrap()
+            .bookmarked
+    );
     assert_eq!(
         restored.statistics_timeframe().unwrap(),
         StatisticsTimeframe::LastWeek
@@ -169,6 +192,7 @@ fn old_release_snapshot_migrates_and_corrupt_candidates_leave_destination_intact
             (1, MIGRATIONS[0].name.to_owned()),
             (2, MIGRATIONS[1].name.to_owned()),
             (3, MIGRATIONS[2].name.to_owned()),
+            (4, MIGRATIONS[3].name.to_owned()),
         ]
     );
     drop(restored);

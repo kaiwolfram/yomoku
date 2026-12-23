@@ -177,6 +177,7 @@ fn details(f: &Fixture, selection: EffectiveReaderSelection) -> EffectiveReaderW
         token,
         encountered: 7,
         last_seen_unix_ms: None,
+        bookmarked: false,
     }
 }
 
@@ -332,7 +333,7 @@ fn all_five_status_choices_update_repeated_spellings_and_word_details_including_
             .all(|token| token.vocabulary == Some(ReaderVocabulary { id, status })));
         let word = view.effective_reader_word.unwrap().details.unwrap();
         assert_eq!(word.token.vocabulary.unwrap().status, status);
-        assert_eq!(word.encountered, 8);
+        assert_eq!(word.encountered, 9);
         assert!(word.seen_earlier_on_page);
         assert!(!view.effective_reader_status.unwrap().pending);
     }
@@ -352,7 +353,7 @@ fn all_five_status_choices_update_repeated_spellings_and_word_details_including_
         .details
         .unwrap();
     assert!(word.token.vocabulary.is_none());
-    assert_eq!(word.encountered, 1);
+    assert_eq!(word.encountered, 2);
     assert!(word.seen_earlier_on_page);
     assert!(f
         .core

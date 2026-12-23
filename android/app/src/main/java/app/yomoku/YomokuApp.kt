@@ -1,5 +1,6 @@
 package app.yomoku
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -20,6 +22,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,6 +95,7 @@ internal fun YomokuApp(
         }
     }
     var pasteText by rememberSaveable { mutableStateOf("") }
+    val settingsScroll = rememberSaveable(sessionKey, saver = ScrollState.Saver) { ScrollState(0) }
     val vocabularyScroll =
         rememberSaveable(sessionKey, view.vocabulary.query, saver = LazyListState.Saver) {
             LazyListState()
@@ -252,6 +256,7 @@ internal fun YomokuApp(
                                 backupActionsEnabled,
                                 runningBackup,
                                 onBackupRequest,
+                                settingsScroll,
                             )
                         view.contentRoute == ContentRoute.PASTE ->
                             PasteScreen(view, pasteText, { pasteText = it }, dispatch)
@@ -295,6 +300,28 @@ internal fun YomokuApp(
             }
         }
         BookCompletionCelebration(view, completionOrigin, { completionOrigin = null }, dispatch)
+    }
+    if (view.bookmarkWrite?.error != null) {
+        AlertDialog(
+            onDismissRequest = { dispatch(Event.CancelWordBookmark) },
+            text = { Text(stringResource(R.string.word_bookmark_failed)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !view.storageBusy,
+                    onClick = { dispatch(Event.RetryWordBookmark) },
+                ) {
+                    Text(stringResource(R.string.retry))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !view.storageBusy,
+                    onClick = { dispatch(Event.CancelWordBookmark) },
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
     if (backups != null) BackupFeedback(backups, toasts::show)
 }
@@ -363,6 +390,7 @@ private fun YomokuPreview() {
                             "",
                             VocabularyStatus.entries.toList(),
                             VocabularySort.NEWEST,
+                            false,
                         ),
                         rows = emptyList(),
                         loading = false,

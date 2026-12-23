@@ -536,6 +536,7 @@ mod tests {
             registered_at_unix_ms: 0,
             encountered_count: 0,
             last_seen_unix_ms: None,
+            bookmarked: false,
         };
         model.vocabulary.rows = vec![row.clone()];
         update(&mut model, Event::OpenVocabularyWord(row.id));
@@ -1367,6 +1368,7 @@ mod tests {
             token,
             encountered: 0,
             last_seen_unix_ms: None,
+            bookmarked: false,
             seen_earlier_on_page: false,
         };
         let note = AnkiNote::from_effective_entry(
@@ -1464,6 +1466,7 @@ mod tests {
                 lookup: DictionaryLookup::default(),
                 encountered: 0,
                 last_seen_unix_ms: None,
+                bookmarked: false,
                 seen_earlier_on_page: false,
             };
             details.lookup = DictionaryLookup::new(&details.candidates, vec![], 3);

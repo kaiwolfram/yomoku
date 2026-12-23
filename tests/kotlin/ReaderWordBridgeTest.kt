@@ -69,7 +69,7 @@ internal fun verifyReaderWordBridge() {
                     loaded.effectiveReaderWord.selection == selection &&
                         loaded.effectiveReaderWord.error == null
                 )
-                check(word.token == token && word.encountered == 1UL && word.seenEarlierOnPage)
+                check(word.token == token && word.encountered == 2UL && word.seenEarlierOnPage)
                 check(word.lastSeenUnixMs == null)
                 check(word.candidates.words.isNotEmpty() && word.candidates.names.isNotEmpty())
                 check(
@@ -94,7 +94,7 @@ internal fun verifyReaderWordBridge() {
                 val cached = database.readBytes()
                 repeat(3) {
                     val repeated = dispatch(bridge, Event.LoadEffectiveReaderWord(selection))
-                    check(repeated.effectiveReaderWord?.details?.encountered == 1UL)
+                    check(repeated.effectiveReaderWord?.details?.encountered == 2UL)
                     check(cached.contentEquals(database.readBytes()))
                 }
                 check(loaded.reader == page && loaded.completionNotice == null)
@@ -156,7 +156,7 @@ internal fun verifyReaderWordBridge() {
                             ?.details
                     )
                 check(
-                    details.encountered == 2UL + index.toULong() && details.lastSeenUnixMs == 5678L
+                    details.encountered == 3UL + index.toULong() && details.lastSeenUnixMs == 5678L
                 )
                 check(details.seenEarlierOnPage == (index > 0))
             }

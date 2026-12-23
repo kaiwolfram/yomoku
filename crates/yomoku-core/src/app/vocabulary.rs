@@ -45,6 +45,26 @@ impl Model {
         }
     }
 
+    pub(super) fn patch_vocabulary_bookmark(
+        &mut self,
+        id: crate::document::VocabularyId,
+        bookmarked: bool,
+    ) {
+        for row in self
+            .vocabulary
+            .rows
+            .iter_mut()
+            .chain(
+                self.vocabulary_refresh
+                    .iter_mut()
+                    .flat_map(|refresh| &mut refresh.rows),
+            )
+            .filter(|row| row.id == id)
+        {
+            row.bookmarked = bookmarked;
+        }
+    }
+
     pub(super) fn invalidate_vocabulary(&mut self) {
         self.vocabulary_refresh = None;
         self.vocabulary.matching_count = None;
@@ -248,8 +268,7 @@ fn valid_page(page: &VocabularyPage, request: &VocabularyRequest, rows: &[Vocabu
         && end.is_some_and(|end| page.next_offset == (end < page.matching_count).then_some(end))
         && page.rows.iter().all(|row| {
             !row.surface.trim().is_empty()
-                && row.surface.starts_with(&request.query.prefix)
-                && request.query.matches_status(row.status)
+                && request.query.matches_row(row)
                 && row.registered_at_unix_ms >= 0
                 && row.last_seen_unix_ms.is_none_or(|date| date >= 0)
                 && ids.insert(row.id)

@@ -42,7 +42,7 @@ pub(crate) fn page_sql(sort: VocabularySort, predicate: &str) -> String {
     let (source, alias, suffix) = if sort != VocabularySort::Alphabetical {
         (
             format!(
-                "(SELECT v.id, v.surface, v.status, v.registered_at_unix_ms{metric}
+                "(SELECT v.id, v.surface, v.status, v.registered_at_unix_ms, v.bookmarked{metric}
                   FROM vocabulary v WHERE {predicate}
                   ORDER BY {order} LIMIT {VOCABULARY_PAGE_SIZE} OFFSET ?) page_v"
             ),
@@ -77,7 +77,7 @@ pub(crate) fn page_sql(sort: VocabularySort, predicate: &str) -> String {
              LEFT JOIN completion_analyses a USING (command_id)
              WHERE o.vocabulary_id = {alias}.id AND
                 (c.semantics_version IS NOT 1 OR a.semantics_version IS NOT 1
-                 OR c.completed_at_unix_ms < 0)) AS valid_history
+                 OR c.completed_at_unix_ms < 0)) AS valid_history, {alias}.bookmarked
          FROM {source} {suffix}"
     )
 }

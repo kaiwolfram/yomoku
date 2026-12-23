@@ -8,7 +8,7 @@ use crate::{
     },
     document::TextRange,
     reader::ReaderVocabulary,
-    vocabulary::{Surface, VocabularyStatus},
+    vocabulary::{Surface, VocabularyRow, VocabularyStatus, WordBookmarkCommand},
 };
 
 pub(super) struct DictionaryFrame {
@@ -19,6 +19,12 @@ pub(super) struct DictionaryFrame {
 pub(super) struct PartStatus {
     selection: AnkiSelection,
     command: DictionaryPartStatusCommand,
+    error: Option<DocumentError>,
+}
+
+pub(super) struct BookmarkWrite {
+    selection: AnkiSelection,
+    command: WordBookmarkCommand,
     error: Option<DocumentError>,
 }
 
@@ -93,7 +99,18 @@ impl Model {
             && !self.effective_mutation_pending()
             && self.vocabulary.word_status.is_none()
             && self.dictionary_part_status.is_none()
+            && self.bookmark_write.is_none()
             && self.deferred_reader_event.is_none()
+    }
+
+    pub(super) fn bookmark_write_view(&self) -> Option<EffectiveStatusState> {
+        self.bookmark_write
+            .as_ref()
+            .map(|write| EffectiveStatusState {
+                pending: true,
+                busy: matches!(self.pending_storage, PendingStorage::WordBookmark(_)),
+                error: write.error,
+            })
     }
 
     pub(super) fn dictionary_part_status_view(&self) -> Option<EffectiveStatusState> {
@@ -146,6 +163,31 @@ impl Yomoku {
                 model.dictionary_part_status = None;
                 render::render()
             }
+            Event::SetWordBookmark {
+                selection,
+                bookmarked,
+                occurred_at_unix_ms,
+            } if model.dictionary_idle() => {
+                self.set_word_bookmark(selection, bookmarked, occurred_at_unix_ms, model)
+            }
+            Event::RetryWordBookmark
+                if !model.storage_busy()
+                    && model
+                        .bookmark_write
+                        .as_ref()
+                        .is_some_and(|write| write.error.is_some()) =>
+            {
+                self.dispatch_word_bookmark(model)
+            }
+            Event::CancelWordBookmark
+                if !model.storage_busy() && model.bookmark_write.is_some() =>
+            {
+                model.bookmark_write = None;
+                render::render()
+            }
+            Event::SetWordBookmark { .. }
+            | Event::RetryWordBookmark
+            | Event::CancelWordBookmark => Command::done(),
             Event::ChooseDictionaryPart { .. }
             | Event::RetryDictionaryPart(_)
             | Event::SetDictionaryPartStatus { .. }
@@ -457,8 +499,9 @@ impl Yomoku {
         model.invalidate_library_words();
         let query = &model.vocabulary.query;
         if row.surface.starts_with(&query.prefix) {
-            let matched_before = previous.is_some_and(|status| query.matches_status(status));
-            let matches_now = query.matches_status(row.status);
+            let matched_before = previous.is_some_and(|status| query.matches_status(status))
+                && (!query.bookmarked_only || row.bookmarked);
+            let matches_now = query.matches_row(&row);
             if matched_before != matches_now && model.vocabulary.matching_count.is_some() {
                 if model.vocabulary_visible() {
                     return self.refresh_vocabulary_prefix(model);
@@ -467,6 +510,175 @@ impl Yomoku {
             } else if matches_now {
                 model.patch_vocabulary_status(row.id, row.status);
             }
+        }
+        render::render()
+    }
+}
+
+impl Yomoku {
+    fn set_word_bookmark(
+        &self,
+        selection: AnkiSelection,
+        bookmarked: bool,
+        occurred_at_unix_ms: i64,
+        model: &mut Model,
+    ) -> Command<Effect, Event> {
+        let Some((lookup, _)) = model.dictionary_word_mut(selection) else {
+            return Command::done();
+        };
+        if lookup.loading || lookup.error.is_some() || occurred_at_unix_ms < 0 {
+            return Command::done();
+        }
+        let Ok(surface) = Surface::new(&lookup.query.surface) else {
+            return Command::done();
+        };
+        let (expected_id, current) = if let Some(part) = &lookup.part {
+            (
+                part.row.as_ref().map(|row| row.id),
+                part.row.as_ref().is_some_and(|row| row.bookmarked),
+            )
+        } else {
+            match selection {
+                AnkiSelection::Effective { selection, .. } => {
+                    let details = model
+                        .effective_reader
+                        .dictionary_word_mut(selection)
+                        .expect("validated reader word");
+                    (
+                        details.token.vocabulary.map(|entry| entry.id),
+                        details.bookmarked,
+                    )
+                }
+                AnkiSelection::Vocabulary(_) => {
+                    let row = &model
+                        .vocabulary
+                        .word
+                        .as_ref()
+                        .expect("validated vocabulary word")
+                        .row;
+                    (Some(row.id), row.bookmarked)
+                }
+            }
+        };
+        if current == bookmarked {
+            return Command::done();
+        }
+        model.bookmark_write = Some(BookmarkWrite {
+            selection,
+            command: WordBookmarkCommand {
+                surface,
+                expected_id,
+                bookmarked,
+                occurred_at_unix_ms,
+            },
+            error: None,
+        });
+        self.dispatch_word_bookmark(model)
+    }
+
+    fn dispatch_word_bookmark(&self, model: &mut Model) -> Command<Effect, Event> {
+        let write = model
+            .bookmark_write
+            .as_mut()
+            .expect("pending bookmark write");
+        let Some(attempt) = model.storage_sequence.checked_add(1) else {
+            write.error = Some(DocumentError::Unavailable);
+            return render::render();
+        };
+        write.error = None;
+        let command = write.command.clone();
+        model.storage_sequence = attempt;
+        model.pending_storage = PendingStorage::WordBookmark(attempt);
+        render::render().and(
+            Command::request_from_shell(StorageOperation::SetWordBookmark(command))
+                .then_send(move |result| Event::WordBookmarkFinished(attempt, result)),
+        )
+    }
+
+    pub(super) fn finish_word_bookmark(
+        &self,
+        attempt: u64,
+        result: StorageResult,
+        model: &mut Model,
+    ) -> Command<Effect, Event> {
+        if !matches!(model.pending_storage, PendingStorage::WordBookmark(active) if active == attempt)
+        {
+            return Command::done();
+        }
+        model.pending_storage = PendingStorage::Idle;
+        let write = model
+            .bookmark_write
+            .as_mut()
+            .expect("pending bookmark write");
+        let row = match result {
+            StorageResult::WordBookmarkChanged { row, .. }
+                if row.surface == write.command.surface.as_str()
+                    && row.bookmarked == write.command.bookmarked
+                    && write.command.expected_id.is_none_or(|id| id == row.id) =>
+            {
+                row
+            }
+            result => {
+                write.error = Some(match result {
+                    StorageResult::Failed(error) => error,
+                    _ => DocumentError::InvalidDocument,
+                });
+                return render::render();
+            }
+        };
+        let write = model
+            .bookmark_write
+            .take()
+            .expect("validated bookmark write");
+        model.effective_reader.apply_surface_status(
+            &row.surface,
+            ReaderVocabulary {
+                id: row.id,
+                status: row.status,
+            },
+        );
+        model.effective_reader.apply_surface_bookmark(&row);
+        if let Some(word) = model
+            .vocabulary
+            .word
+            .as_mut()
+            .filter(|word| word.row.id == row.id)
+        {
+            word.row = row.clone();
+        }
+        if let Some((lookup, _)) = model.dictionary_word_mut(write.selection) {
+            if lookup.query.surface == row.surface {
+                if let Some(part) = &mut lookup.part {
+                    part.row = Some(row.clone());
+                }
+            }
+        }
+        if write.command.expected_id.is_none() {
+            model.invalidate_statistics();
+            model.invalidate_library_words();
+        }
+        self.refresh_after_bookmark(model, row, write.command.expected_id.is_some())
+    }
+
+    fn refresh_after_bookmark(
+        &self,
+        model: &mut Model,
+        row: VocabularyRow,
+        existed: bool,
+    ) -> Command<Effect, Event> {
+        // Compare with the accepted command rather than a retried write's storage result.
+        let query = &model.vocabulary.query;
+        let mut before = row.clone();
+        before.bookmarked = !row.bookmarked;
+        let matched_before = existed && query.matches_row(&before);
+        let matches_now = query.matches_row(&row);
+        if matched_before != matches_now && model.vocabulary.matching_count.is_some() {
+            if model.vocabulary_visible() {
+                return self.refresh_vocabulary_prefix(model);
+            }
+            model.invalidate_vocabulary();
+        } else if matches_now {
+            model.patch_vocabulary_bookmark(row.id, row.bookmarked);
         }
         render::render()
     }

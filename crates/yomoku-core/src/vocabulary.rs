@@ -14,6 +14,7 @@ pub struct VocabularyEntry {
     pub surface: Surface,
     pub status: VocabularyStatus,
     pub registered_at_unix_ms: i64,
+    pub bookmarked: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]

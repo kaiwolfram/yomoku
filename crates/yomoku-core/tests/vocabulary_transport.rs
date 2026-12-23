@@ -48,6 +48,7 @@ fn loaded(prefix: &str, offset: u64, count: u64) -> StorageResult {
                 registered_at_unix_ms: 123,
                 encountered_count: index,
                 last_seen_unix_ms: (index > 0).then_some(456),
+                bookmarked: false,
             })
             .collect(),
         next_offset: (end < count).then_some(end),
@@ -204,6 +205,7 @@ fn filters_are_sets_all_sorts_and_literal_prefix_survive_navigation() {
                     VocabularyStatus::Ignored,
                 ],
                 sort,
+                bookmarked_only: false,
             };
             let mut effects = core.process_event(Event::SetVocabularyQuery(q.clone()));
             let canonical = q.clone().canonicalized();
@@ -551,6 +553,7 @@ fn part_status_retries_exact_spelling_and_keeps_parent_and_lookup_intact() {
             registered_at_unix_ms: 999,
             encountered_count: 0,
             last_seen_unix_ms: None,
+            bookmarked: false,
         };
         resolve(
             &core,
@@ -1092,4 +1095,67 @@ fn reentry_after_failed_prefix_refresh_uses_written_status_instead_of_retained_r
         assert!(core.view().vocabulary.error.is_none());
         assert!(core.view().vocabulary.word.is_none());
     }
+}
+
+#[test]
+fn bookmark_retries_preserve_sheet_and_refresh_filtered_prefix_on_removal() {
+    use yomoku_core::anki::AnkiSelection;
+    let core = Core::<Yomoku>::new();
+    enter(&core);
+    let query = VocabularyQuery {
+        bookmarked_only: true,
+        ..Default::default()
+    };
+    let mut effects = core.process_event(Event::SetVocabularyQuery(query.clone()));
+    let StorageResult::VocabularyLoaded(mut page) = loaded("", 0, 1) else {
+        unreachable!()
+    };
+    page.rows[0].bookmarked = true;
+    let mut row = page.rows[0].clone();
+    resolve(&core, &mut effects, StorageResult::VocabularyLoaded(page));
+    let mut effects = core.process_event(Event::OpenVocabularyWord(row.id));
+    let details = word_details(&core);
+    resolve(&core, &mut effects, details);
+    let word = core.view().vocabulary.word.unwrap();
+    let event = Event::SetWordBookmark {
+        selection: AnkiSelection::Vocabulary(word.selection),
+        bookmarked: false,
+        occurred_at_unix_ms: 123,
+    };
+    let mut effects = core.process_event(event.clone());
+    let operation_before = operation(&effects).unwrap().clone();
+    assert!(core.process_event(event.clone()).is_empty());
+    assert_eq!(core.view().vocabulary.word.as_ref(), Some(&word));
+    resolve(
+        &core,
+        &mut effects,
+        StorageResult::Failed(DocumentError::Unavailable),
+    );
+    assert_eq!(
+        core.view().bookmark_write.unwrap().error,
+        Some(DocumentError::Unavailable)
+    );
+    assert_eq!(core.view().vocabulary.word.as_ref(), Some(&word));
+    let mut retry = core.process_event(Event::RetryWordBookmark);
+    assert_eq!(operation(&retry), Some(&operation_before));
+    row.bookmarked = false;
+    let mut refresh = resolve(
+        &core,
+        &mut retry,
+        StorageResult::WordBookmarkChanged {
+            row: row.clone(),
+            previous: Some(true),
+        },
+    );
+    assert_eq!(operation(&refresh), Some(&request(query, 0)));
+    assert_eq!(core.view().vocabulary.word.as_ref().unwrap().row, row);
+    assert_eq!(
+        core.view().vocabulary.word.as_ref().unwrap().lookup,
+        word.lookup
+    );
+    resolve(&core, &mut refresh, loaded("", 0, 0));
+    assert_eq!(core.view().vocabulary.matching_count, Some(0));
+    assert!(core.view().vocabulary.rows.is_empty());
+    assert!(core.view().bookmark_write.is_none());
+    assert!(core.process_event(event).is_empty());
 }

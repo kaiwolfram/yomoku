@@ -666,7 +666,7 @@ class ReaderWordsTest {
                     )
             }
             compose.onNodeWithTag("word_no_match").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("word_encountered").assertTextEquals("Seen 0 times")
+            compose.onNodeWithTag("word_encountered").assertTextEquals("Seen 1 time")
             compose.onNodeWithTag("word_lookup_error").assertDoesNotExist()
             compose.onNodeWithTag("retry_word_details").assertDoesNotExist()
             assertEquals(1, events.filterIsInstance<Event.LoadEffectiveReaderWord>().size)

@@ -120,6 +120,7 @@ pub(super) fn fixture() -> (Model, AnkiSelection) {
             token: snapshot.tokens[1].clone(),
             encountered: 47,
             last_seen_unix_ms: None,
+            bookmarked: false,
             candidates,
         };
         assert!(session.accept(request, snapshot));

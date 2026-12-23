@@ -65,6 +65,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "0003_feedback_identity",
         sql: include_str!("../migrations/0003_feedback_identity.sql"),
     },
+    Migration {
+        version: 4,
+        name: "0004_word_bookmarks",
+        sql: include_str!("../migrations/0004_word_bookmarks.sql"),
+    },
 ];
 
 /// Failures are returned to the runtime; opening never resets a database.

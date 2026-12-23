@@ -55,6 +55,7 @@ fn vocabulary_word_operations_and_callbacks_are_native_only_and_deletion_is_unre
             registered_at_unix_ms: 123,
             encountered_count: 0,
             last_seen_unix_ms: None,
+            bookmarked: false,
         },
         candidates: yomoku_core::dictionary::DictionaryCandidates {
             surface: "猫".into(),

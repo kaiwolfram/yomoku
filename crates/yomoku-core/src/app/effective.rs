@@ -91,6 +91,7 @@ impl Yomoku {
                 if !model.can_start_effective_selection(*selection)
                     || model.effective_mutation_pending()
                     || model.dictionary_part_status.is_some()
+                    || model.bookmark_write.is_some()
                 {
                     return Some(Command::done());
                 }
@@ -111,6 +112,7 @@ impl Yomoku {
                 if !model.can_start_effective_selection(*selection)
                     || !model.dictionary_parents.is_empty()
                     || model.dictionary_part_status.is_some()
+                    || model.bookmark_write.is_some()
                 {
                     return Some(Command::done());
                 }

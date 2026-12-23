@@ -609,6 +609,7 @@ fn metric_pages_keep_exact_histories_ties_filters_and_unread_rows_across_boundar
             registered_at_unix_ms: date,
             encountered_count: 0,
             last_seen_unix_ms: None,
+            bookmarked: false,
         });
     }
     for (group, (count, date)) in [(1, 900), (1, 900), (2, 100), (2, 100), (3, 500)]
@@ -666,6 +667,7 @@ fn metric_pages_keep_exact_histories_ties_filters_and_unread_rows_across_boundar
                     prefix: prefix.into(),
                     statuses,
                     sort,
+                    bookmarked_only: false,
                 };
                 let mut matching: Vec<_> = expected
                     .iter()
@@ -873,4 +875,125 @@ fn corrupt_values_or_query_failures_release_snapshot_and_never_repair_data() {
             .unwrap(),
         original
     );
+}
+
+#[test]
+fn bookmarks_filter_paginated_rows_and_preserve_history() {
+    use yomoku_core::vocabulary::WordBookmarkCommand;
+    let database = TestDatabase::new();
+    let mut storage = Storage::open(database.path()).unwrap();
+    let words: Vec<_> = (0..205)
+        .map(|i| Surface::new(format!("猫{i:03}")).unwrap())
+        .collect();
+    storage.register_vocabulary(&words, 1).unwrap();
+    for (index, surface) in words.iter().enumerate().step_by(2) {
+        let entry = storage.vocabulary_entry(surface).unwrap().unwrap();
+        let command = WordBookmarkCommand {
+            surface: surface.clone(),
+            expected_id: Some(entry.id),
+            bookmarked: true,
+            occurred_at_unix_ms: 2,
+        };
+        let (row, previous) = storage.set_word_bookmark(&command).unwrap().unwrap();
+        assert_eq!(previous, Some(false));
+        assert!(row.bookmarked);
+        assert_eq!(row.registered_at_unix_ms, 1);
+        if index == 0 {
+            storage
+                .set_vocabulary_status(entry.id, VocabularyStatus::Known, 3)
+                .unwrap();
+        }
+    }
+    let mut query = VocabularyQuery {
+        prefix: "猫".into(),
+        bookmarked_only: true,
+        sort: VocabularySort::Alphabetical,
+        ..Default::default()
+    };
+    let first = storage.vocabulary_page(&query, 0).unwrap();
+    assert_eq!(first.matching_count, 103);
+    assert_eq!(first.next_offset, Some(100));
+    assert!(first.rows.iter().all(|row| row.bookmarked));
+    let last = storage.vocabulary_page(&query, 100).unwrap();
+    assert_eq!(last.rows.len(), 3);
+    assert_eq!(last.next_offset, None);
+    query.statuses = vec![VocabularyStatus::New];
+    assert_eq!(
+        storage.vocabulary_page(&query, 0).unwrap().matching_count,
+        102
+    );
+    query.prefix = "猫00".into();
+    assert_eq!(
+        storage.vocabulary_page(&query, 0).unwrap().matching_count,
+        4
+    );
+    let row = first.rows[0].clone();
+    let command = WordBookmarkCommand {
+        surface: Surface::new(&row.surface).unwrap(),
+        expected_id: Some(row.id),
+        bookmarked: false,
+        occurred_at_unix_ms: 4,
+    };
+    storage.set_word_bookmark(&command).unwrap().unwrap();
+    storage.set_word_bookmark(&command).unwrap().unwrap();
+    drop(storage);
+    let storage = Storage::open(database.path()).unwrap();
+    let row = storage.vocabulary_row(row.id).unwrap().unwrap();
+    assert!(!row.bookmarked);
+    assert_eq!(row.status, VocabularyStatus::Known);
+    assert_eq!(row.registered_at_unix_ms, 1);
+    let events: i64 = storage
+        .connection
+        .query_row(
+            "SELECT COUNT(*) FROM vocabulary_status_events WHERE vocabulary_id = ?1",
+            [i64::from(row.id)],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(events, 2);
+}
+
+#[test]
+fn bookmark_registration_is_atomic_and_retries_do_not_register_twice() {
+    use yomoku_core::vocabulary::WordBookmarkCommand;
+    let database = TestDatabase::new();
+    let mut storage = Storage::open(database.path()).unwrap();
+    let surface = Surface::new("東京").unwrap();
+    let command = WordBookmarkCommand {
+        surface: surface.clone(),
+        expected_id: None,
+        bookmarked: true,
+        occurred_at_unix_ms: 100,
+    };
+    storage.connection.execute_batch("CREATE TRIGGER fail_bookmark BEFORE UPDATE OF bookmarked ON vocabulary BEGIN SELECT RAISE(ABORT, 'fixture'); END;").unwrap();
+    assert!(storage.set_word_bookmark(&command).is_err());
+    assert!(storage.vocabulary_entry(&surface).unwrap().is_none());
+    storage
+        .connection
+        .execute_batch("DROP TRIGGER fail_bookmark")
+        .unwrap();
+    let (row, previous) = storage.set_word_bookmark(&command).unwrap().unwrap();
+    assert_eq!(previous, None);
+    assert!(row.bookmarked);
+    assert_eq!(row.status, VocabularyStatus::New);
+    assert_eq!(row.encountered_count, 0);
+    assert_eq!(row.last_seen_unix_ms, None);
+    assert_eq!(
+        storage.set_word_bookmark(&command).unwrap().unwrap(),
+        (row.clone(), Some(true))
+    );
+    let events: i64 = storage
+        .connection
+        .query_row("SELECT COUNT(*) FROM vocabulary_status_events", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(events, 1);
+    let wrong = WordBookmarkCommand {
+        expected_id: Some(999.try_into().unwrap()),
+        bookmarked: false,
+        ..command
+    };
+    assert!(storage.set_word_bookmark(&wrong).unwrap().is_none());
+    assert!(storage.vocabulary_row(row.id).unwrap().unwrap().bookmarked);
 }

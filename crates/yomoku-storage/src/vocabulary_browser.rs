@@ -95,6 +95,9 @@ pub(super) fn matching(query: &VocabularyQuery) -> (String, Vec<Value>) {
         // sorts below BLOB, giving SQLite an index range with both bounds.
         predicate.push_str(" AND v.surface < X''");
     }
+    if query.bookmarked_only {
+        predicate.push_str(" AND v.bookmarked = 1");
+    }
     let statuses: Vec<_> = VocabularyStatus::ALL
         .into_iter()
         .filter(|status| query.matches_status(*status))
@@ -151,5 +154,6 @@ fn decode_row(row: &rusqlite::Row<'_>) -> Result<VocabularyRow, StorageError> {
         registered_at_unix_ms,
         encountered_count: u64::try_from(count).map_err(|_| StorageError::InvalidCompletion)?,
         last_seen_unix_ms,
+        bookmarked: row.get(7)?,
     })
 }

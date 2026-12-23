@@ -32,6 +32,7 @@ pub fn exchange(dir: &Path, writing: bool) -> Result<(), Box<dyn Error>> {
             prefix: " 𠮷e\u{301}\0_%".into(),
             statuses: vec![VocabularyStatus::New, VocabularyStatus::Ignored],
             sort,
+            bookmarked_only: false,
         };
         let mut view = Core::<Yomoku>::new().view();
         view.vocabulary = VocabularyState {
@@ -45,6 +46,7 @@ pub fn exchange(dir: &Path, writing: bool) -> Result<(), Box<dyn Error>> {
                     registered_at_unix_ms: i64::MAX,
                     encountered_count: u64::MAX,
                     last_seen_unix_ms: Some(9_007_199_254_740_993),
+                    bookmarked: false,
                 },
                 VocabularyRow {
                     id: 1.try_into()?,
@@ -53,6 +55,7 @@ pub fn exchange(dir: &Path, writing: bool) -> Result<(), Box<dyn Error>> {
                     registered_at_unix_ms: 0,
                     encountered_count: 0,
                     last_seen_unix_ms: None,
+                    bookmarked: false,
                 },
             ],
             next_offset: Some(9_007_199_254_740_993),
@@ -159,6 +162,7 @@ pub fn exchange(dir: &Path, writing: bool) -> Result<(), Box<dyn Error>> {
                 registered_at_unix_ms: 123,
                 encountered_count: u64::MAX,
                 last_seen_unix_ms: Some(456),
+                bookmarked: false,
             },
             candidates: (index % 2 == 0).then(|| yomoku_core::dictionary::DictionaryCandidates {
                 surface: "𠮷か\u{3099}\0".into(),

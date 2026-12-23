@@ -159,6 +159,7 @@ internal fun scalarVocabularyView(ids: List<VocabularyId>): ViewModel =
                         "𠮷e\u0301",
                         VocabularyStatus.entries.toList(),
                         VocabularySort.NEWEST,
+                        false,
                     ),
                 matchingCount = ids.size.toULong(),
                 rows =
@@ -169,6 +170,7 @@ internal fun scalarVocabularyView(ids: List<VocabularyId>): ViewModel =
                             VocabularyStatus.NEW,
                             1L,
                             ULong.MAX_VALUE,
+                            bookmarked = false,
                         )
                     },
                 nextOffset = if (ids.size > 100) 100UL else null,

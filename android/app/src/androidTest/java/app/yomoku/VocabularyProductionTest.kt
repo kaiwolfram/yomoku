@@ -226,6 +226,7 @@ class VocabularyProductionTest {
                                 prefix,
                                 listOf(VocabularyStatus.NEW),
                                 VocabularySort.ALPHABETICAL,
+                                false,
                             )
                         )
                     )
@@ -442,7 +443,12 @@ class VocabularyProductionTest {
             core()
                 .dispatch(
                     Event.SetVocabularyQuery(
-                        VocabularyQuery(row.surface, listOf(row.status), VocabularySort.NEWEST)
+                        VocabularyQuery(
+                            row.surface,
+                            listOf(row.status),
+                            VocabularySort.NEWEST,
+                            false,
+                        )
                     )
                 )
         }
@@ -474,6 +480,7 @@ class VocabularyProductionTest {
                             row.surface,
                             VocabularyStatus.entries.toList(),
                             VocabularySort.NEWEST,
+                            false,
                         )
                     )
                 )

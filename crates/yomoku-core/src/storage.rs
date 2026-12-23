@@ -68,6 +68,12 @@ pub enum StorageOperation {
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
     SetVocabularyWordStatus(crate::vocabulary::VocabularyWordStatusCommand),
+    #[serde(skip)]
+    #[cfg_attr(feature = "facet_typegen", facet(skip))]
+    SetWordBookmark(
+        #[cfg_attr(feature = "facet_typegen", facet(opaque))]
+        crate::vocabulary::WordBookmarkCommand,
+    ),
     /// Native read of per-document vocabulary distributions for Library.
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
@@ -184,6 +190,12 @@ pub enum StorageResult {
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
     VocabularyWordStatusChanged(crate::vocabulary::VocabularyWordStatusCommand),
+    #[serde(skip)]
+    #[cfg_attr(feature = "facet_typegen", facet(skip))]
+    WordBookmarkChanged {
+        row: crate::vocabulary::VocabularyRow,
+        previous: Option<bool>,
+    },
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
     Effective(#[cfg_attr(feature = "facet_typegen", facet(opaque))] EffectiveStorageResult),

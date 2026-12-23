@@ -1,5 +1,6 @@
 package app.yomoku
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,7 @@ internal fun SettingsScreen(
     backupActionsEnabled: Boolean = false,
     runningBackup: BackupOperation? = null,
     onBackupRequest: (BackupOperation) -> Unit = {},
+    scroll: ScrollState = rememberScrollState(),
 ) {
     var showNotices by rememberSaveable { mutableStateOf(false) }
     var showWordNotices by rememberSaveable { mutableStateOf(false) }
@@ -69,7 +71,7 @@ internal fun SettingsScreen(
         modifier =
             Modifier.widthIn(max = 720.dp)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .testTag("settings_scroll")
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

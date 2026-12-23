@@ -215,6 +215,8 @@ internal fun ReaderWordPanel(
     enabled: Boolean,
     onClose: () -> Unit,
     onStatus: (VocabularyStatus) -> Unit,
+    bookmarked: Boolean = false,
+    onBookmark: ((Boolean) -> Unit)? = null,
     frameId: ULong? = null,
     onBack: (() -> Unit)? = null,
     choices: @Composable (Boolean, () -> Unit) -> Unit = { _, _ -> },
@@ -285,6 +287,23 @@ internal fun ReaderWordPanel(
                         painterResource(R.drawable.ic_copy),
                         contentDescription = copyLabel,
                         modifier = Modifier.size(18.dp).testTag("word_copy_icon"),
+                    )
+                }
+                IconButton(
+                    onClick = { onBookmark?.invoke(!bookmarked) },
+                    enabled = onBookmark != null && enabled,
+                    modifier = Modifier.size(48.dp).testTag("word_bookmark"),
+                ) {
+                    Icon(
+                        painterResource(
+                            if (bookmarked) R.drawable.ic_bookmark_filled
+                            else R.drawable.ic_bookmark
+                        ),
+                        contentDescription =
+                            stringResource(
+                                if (bookmarked) R.string.word_unbookmark else R.string.word_bookmark
+                            ),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }

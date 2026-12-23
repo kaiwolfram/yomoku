@@ -35,6 +35,7 @@ pub(super) fn loaded(
         token,
         encountered: 7,
         last_seen_unix_ms: None,
+        bookmarked: false,
     };
     assert!(pages.accept(request, snapshot));
     let selection = EffectiveReaderSelection {
@@ -210,15 +211,20 @@ fn encounter_projection_uses_page_order_on_navigation_and_rereads() {
     // Each tap names the visible index, expected page count and same-page history.
     // Tap later words first and revisit the initial page after reflow.
     let first_page = [(0, 1, false)];
-    let second_page = [(2, 1, true), (1, 0, false), (0, 1, false)];
-    let whole_chapter = [(3, 2, true), (2, 1, true), (0, 0, false), (1, 1, false)];
+    let second_page = [(2, 2, true), (1, 1, false), (0, 1, false)];
+    let whole_chapter = [(3, 3, true), (2, 2, true), (0, 1, false), (1, 1, false)];
     for (start, end, taps) in [
         (0, 9, first_page.as_slice()),
         (9, 36, second_page.as_slice()),
         (0, 36, whole_chapter.as_slice()),
         (0, 9, first_page.as_slice()),
     ] {
-        for (saved, last_seen) in [(0_u64, None), (7, Some(1234)), (u64::MAX, Some(1234))] {
+        for (saved, last_seen) in [
+            (0_u64, None),
+            (1, Some(1234)),
+            (7, Some(1234)),
+            (u64::MAX, Some(1234)),
+        ] {
             let resolved =
                 EffectiveReaderChapter::resolve(&chapter, 4.try_into().unwrap(), &analysis)
                     .unwrap();
@@ -256,6 +262,7 @@ fn encounter_projection_uses_page_order_on_navigation_and_rereads() {
                     token,
                     encountered: saved,
                     last_seen_unix_ms: last_seen,
+                    bookmarked: false,
                 };
                 for _ in 0..2 {
                     finish_load(&mut session, selection, details.clone());

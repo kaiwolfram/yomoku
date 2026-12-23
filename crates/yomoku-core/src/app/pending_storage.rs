@@ -19,6 +19,7 @@ pub(super) enum PendingStorage {
         crate::dictionary::DictionaryQuery,
     ),
     DictionaryPartStatus(u64),
+    WordBookmark(u64),
 }
 
 pub(super) enum DocumentRequest {

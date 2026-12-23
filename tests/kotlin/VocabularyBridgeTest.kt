@@ -41,7 +41,7 @@ internal fun verifyVocabularyBridge() {
         prefix: String = "",
         statuses: List<VocabularyStatus> = allStatuses,
         sort: VocabularySort = VocabularySort.NEWEST,
-    ) = VocabularyQuery(prefix, statuses, sort)
+    ) = VocabularyQuery(prefix, statuses, sort, false)
     var retained: VocabularyState? = null
     try {
         NativeBridge(database.path, listener, dictionary).use { bridge ->
@@ -288,7 +288,12 @@ private fun verifyVocabularyWordBridge() {
             dispatch(
                 bridge,
                 Event.SetVocabularyQuery(
-                    VocabularyQuery("食べました", listOf(VocabularyStatus.NEW), VocabularySort.NEWEST)
+                    VocabularyQuery(
+                        "食べました",
+                        listOf(VocabularyStatus.NEW),
+                        VocabularySort.NEWEST,
+                        false,
+                    )
                 ),
                 1,
             )
@@ -308,6 +313,15 @@ private fun verifyVocabularyWordBridge() {
                     filtered.vocabulary.word?.row?.id == eaten.id
             )
             check(filtered.vocabulary.word.candidates == inflected)
+            val selection = AnkiSelection.Vocabulary(filtered.vocabulary.word.selection)
+            val bookmarked =
+                dispatch(
+                    bridge,
+                    Event.SetWordBookmark(selection, true, System.currentTimeMillis()),
+                    1,
+                )
+            check(bookmarked.vocabulary.word?.row?.bookmarked == true)
+            check(bookmarked.vocabulary.word.candidates == inflected)
             dispatch(
                 bridge,
                 Event.SetVocabularyWordStatus(
@@ -322,7 +336,40 @@ private fun verifyVocabularyWordBridge() {
                 dispatch(bridge, Event.LoadVocabulary, 1).vocabulary.rows.single {
                     it.id == savedId
                 }
-            check(row.status == VocabularyStatus.LEARNING && row.encounteredCount == 0UL)
+            check(
+                row.status == VocabularyStatus.LEARNING &&
+                    row.encounteredCount == 0UL &&
+                    row.bookmarked
+            )
+            val filtered =
+                dispatch(
+                    bridge,
+                    Event.SetVocabularyQuery(
+                        VocabularyQuery(
+                            "食べ",
+                            listOf(VocabularyStatus.LEARNING),
+                            VocabularySort.NEWEST,
+                            true,
+                        )
+                    ),
+                    1,
+                )
+            check(filtered.vocabulary.rows.single() == row)
+            val word =
+                checkNotNull(dispatch(bridge, Event.OpenVocabularyWord(row.id), 1).vocabulary.word)
+            val removed =
+                dispatch(
+                    bridge,
+                    Event.SetWordBookmark(
+                        AnkiSelection.Vocabulary(word.selection),
+                        false,
+                        System.currentTimeMillis(),
+                    ),
+                    2,
+                )
+            check(removed.vocabulary.word?.row?.bookmarked == false)
+            check(removed.vocabulary.word.candidates == word.candidates)
+            check(removed.vocabulary.matchingCount == 0UL && removed.vocabulary.rows.isEmpty())
         }
         check(callbacks.isEmpty())
     } finally {

@@ -340,6 +340,13 @@ fn execute(
                 .ok_or(DocumentError::NotFound)?;
             Ok(StorageResult::DictionaryPartStatusChanged { row, previous })
         }
+        StorageOperation::SetWordBookmark(command) => {
+            let (row, previous) = storage
+                .set_word_bookmark(&command)
+                .map_err(map_error)?
+                .ok_or(DocumentError::NotFound)?;
+            Ok(StorageResult::WordBookmarkChanged { row, previous })
+        }
         StorageOperation::LoadVocabulary { query, offset } => storage
             .vocabulary_page(&query, offset)
             .map(StorageResult::VocabularyLoaded)

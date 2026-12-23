@@ -129,7 +129,7 @@ fn issue(operation: &PublishFeedback, owner: PublicKey, keys: &Keys) -> Option<E
                 ),
             )
         }
-        FeedbackCategory::FeatureRequest => ("feature-request", draft.body.clone()),
+        FeedbackCategory::FeatureRequest => ("feature", draft.body.clone()),
         FeedbackCategory::Feedback => ("feedback", draft.body.clone()),
     };
     let address = format!(
@@ -353,7 +353,7 @@ mod tests {
         );
         assert_eq!(issue(&operation, owner, &keys).unwrap().id, event.id);
         for (category, label) in [
-            (FeedbackCategory::FeatureRequest, "feature-request"),
+            (FeedbackCategory::FeatureRequest, "feature"),
             (FeedbackCategory::Feedback, "feedback"),
         ] {
             let operation = draft(category);

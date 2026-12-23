@@ -28,6 +28,20 @@ class FeedbackScreenTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
+    fun feedbackReturnsToTheSameSettingsScrollPosition() {
+        compose.onNodeWithTag("navigation_settings").performClick()
+        val feedback = compose.onNodeWithText("Give us feedback").performScrollTo()
+        val before = feedback.getUnclippedBoundsInRoot().top
+        feedback.performClick()
+        compose.onNodeWithTag("screen_title").assertTextEquals("Give us feedback")
+        compose.activityRule.scenario.recreate()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithTag("screen_title").assertTextEquals("Settings")
+        feedback.assertIsDisplayed()
+        assertEquals(before.value, feedback.getUnclippedBoundsInRoot().top.value, 1f)
+    }
+
+    @Test
     fun sendScrollsAboveTheOpenKeyboard() {
         compose.onNodeWithTag("navigation_settings").performClick()
         compose.onNodeWithText("Give us feedback").performScrollTo().performClick()

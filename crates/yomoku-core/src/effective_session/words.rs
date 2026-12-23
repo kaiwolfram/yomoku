@@ -20,6 +20,7 @@ pub struct EffectiveWordDetails {
     pub token: EffectivePageToken,
     pub encountered: u64,
     pub last_seen_unix_ms: Option<i64>,
+    pub bookmarked: bool,
     /// An earlier visible occurrence takes precedence over the saved date.
     pub seen_earlier_on_page: bool,
     pub candidates: DictionaryCandidates,
@@ -98,9 +99,22 @@ impl EffectiveReaderSession {
             if vocabulary.is_none() {
                 details.encountered = 0;
                 details.last_seen_unix_ms = None;
+                details.bookmarked = false;
             }
         }
     }
+    pub fn apply_surface_bookmark(&mut self, row: &crate::vocabulary::VocabularyRow) {
+        if let Some(details) = self.words.details.as_mut().filter(|details| {
+            details.token.surface == row.surface
+                && details
+                    .token
+                    .vocabulary
+                    .is_some_and(|entry| entry.id == row.id)
+        }) {
+            details.bookmarked = row.bookmarked;
+        }
+    }
+
     pub fn word_state(&self) -> EffectiveReaderWordState {
         // Keep the accepted storage result untouched. Each render projects the
         // current page again so taps/status changes cannot accumulate history.
@@ -110,24 +124,15 @@ impl EffectiveReaderSession {
                 .page()
                 .filter(|page| page.identity == saved.selection.page)
             {
-                let mut visible_occurrences = 0;
-                let mut earlier_occurrences = 0;
-                for token in page
+                let earlier_occurrences = page
                     .tokens
                     .iter()
-                    .filter(|token| token.surface == saved.token.surface)
-                {
-                    visible_occurrences += 1;
-                    earlier_occurrences +=
-                        u64::from(token.segment_index < saved.selection.segment_index);
-                }
-                // A sole occurrence still includes the selected word in its count.
-                let page_encounters = if visible_occurrences == 1 {
-                    1
-                } else {
-                    earlier_occurrences
-                };
-                projected.encountered = saved.encountered.saturating_add(page_encounters);
+                    .filter(|token| {
+                        token.surface == saved.token.surface
+                            && token.segment_index < saved.selection.segment_index
+                    })
+                    .count() as u64;
+                projected.encountered = saved.encountered.saturating_add(earlier_occurrences + 1);
                 projected.seen_earlier_on_page = earlier_occurrences > 0;
             }
             projected
@@ -251,6 +256,7 @@ impl EffectiveReaderSession {
             token,
             encountered: details.encountered,
             last_seen_unix_ms: details.last_seen_unix_ms,
+            bookmarked: details.bookmarked,
             seen_earlier_on_page: false,
             candidates: details.candidates,
         })

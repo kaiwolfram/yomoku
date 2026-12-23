@@ -81,7 +81,12 @@ class EffectiveReaderWordsTest {
             ankiEntries = emptyList(),
             vocabulary =
                 VocabularyState(
-                    VocabularyQuery("", VocabularyStatus.entries.toList(), VocabularySort.NEWEST),
+                    VocabularyQuery(
+                        "",
+                        VocabularyStatus.entries.toList(),
+                        VocabularySort.NEWEST,
+                        false,
+                    ),
                     rows = emptyList(),
                     loading = false,
                 ),
@@ -145,6 +150,7 @@ class EffectiveReaderWordsTest {
                                         token,
                                         ULong.MAX_VALUE,
                                         null,
+                                        false,
                                         false,
                                         DictionaryCandidates(
                                             token.surface,
@@ -607,7 +613,7 @@ class EffectiveReaderWordsTest {
                         word.copy(
                             details =
                                 word.details!!.copy(
-                                    encountered = 1UL,
+                                    encountered = 2UL,
                                     lastSeenUnixMs =
                                         System.currentTimeMillis() - 21L * 24 * 60 * 60 * 1000,
                                 )
@@ -617,7 +623,7 @@ class EffectiveReaderWordsTest {
         compose
             .onNodeWithTag("word_encountered")
             .performScrollTo()
-            .assertTextEquals("Seen 1 time · 3 weeks ago")
+            .assertTextEquals("Seen 2 times · 3 weeks ago")
     }
 
     @Test
@@ -797,14 +803,14 @@ class EffectiveReaderWordsTest {
                     effectiveReaderTokens = snapshot.copy(tokens = tokens),
                     effectiveReaderWord =
                         word.copy(
-                            details = word.details!!.copy(token = tokens[1], encountered = 0UL)
+                            details = word.details!!.copy(token = tokens[1], encountered = 1UL)
                         ),
                 )
         }
         for (status in VocabularyStatus.entries) compose
             .onNodeWithTag("word_status_$status")
             .assertIsNotEnabled()
-        compose.onNodeWithTag("word_encountered").performScrollTo().assertTextEquals("Seen 0 times")
+        compose.onNodeWithTag("word_encountered").performScrollTo().assertTextEquals("Seen 1 time")
         assertEquals(1, events.filterIsInstance<Event.LoadEffectiveReaderWord>().size)
     }
 

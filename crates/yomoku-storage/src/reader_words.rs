@@ -85,13 +85,12 @@ impl Storage {
             return Ok(None);
         };
         let surface = Surface::new(&token.surface).map_err(|_| StorageError::InvalidAnalysis)?;
-        token.vocabulary =
-            crate::vocabulary::read_entry_by_surface(&transaction, &surface)?.map(|entry| {
-                ReaderVocabulary {
-                    id: entry.id,
-                    status: entry.status,
-                }
-            });
+        let entry = crate::vocabulary::read_entry_by_surface(&transaction, &surface)?;
+        let bookmarked = entry.as_ref().is_some_and(|entry| entry.bookmarked);
+        token.vocabulary = entry.map(|entry| ReaderVocabulary {
+            id: entry.id,
+            status: entry.status,
+        });
         let components = self
             .reader_integrity
             .components(|| component_analyses_in(&transaction, key, &chapter.text))?;
@@ -132,6 +131,7 @@ impl Storage {
             token,
             encountered,
             last_seen_unix_ms,
+            bookmarked,
             candidates,
         }))
     }

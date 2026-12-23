@@ -63,7 +63,8 @@ private fun EffectiveReaderWordContent(
         idle &&
             !word.busy &&
             view.effectiveReaderStatus?.pending != true &&
-            view.dictionaryPartStatus == null
+            view.dictionaryPartStatus == null &&
+            view.bookmarkWrite == null
     var requested by remember(base, page.position, view.pageLength) { mutableStateOf(false) }
     LaunchedEffect(base, page.position, view.pageLength, snapshot, canRead, view.documentError) {
         if (snapshot != null) requested = true
@@ -209,6 +210,20 @@ private fun EffectiveReaderWordContent(
                         )
                     }
             },
+            bookmarked =
+                if (part != null) part.row?.bookmarked == true else details?.bookmarked == true,
+            onBookmark =
+                if (ankiSelection != null && lookup?.loading == false && lookup.error == null) {
+                    { bookmarked ->
+                        dispatch(
+                            Event.SetWordBookmark(
+                                ankiSelection,
+                                bookmarked,
+                                System.currentTimeMillis(),
+                            )
+                        )
+                    }
+                } else null,
             frameId = lookup?.frameId,
             onBack =
                 if (part != null) {

@@ -66,7 +66,22 @@ internal fun verifyEffectiveReaderBridge() {
             val forms = word.candidates.words.flatMap { it.forms }.map { it.form }.toSet()
             check(forms == setOf("国家公務員"))
             check(word.lookup.parts.map { it.surface }.containsAll(listOf("国家", "公務員", "公務", "員")))
-            check(word.encountered == 0UL && !word.seenEarlierOnPage)
+            check(word.encountered == 1UL && !word.seenEarlierOnPage)
+            val rootBookmarked =
+                dispatch(
+                        bridge,
+                        Event.SetWordBookmark(
+                            AnkiSelection.Effective(selection, word.lookup.revision),
+                            true,
+                            100,
+                        ),
+                    )
+                    .effectiveReaderWord!!
+                    .details!!
+            check(rootBookmarked.bookmarked && rootBookmarked.encountered == word.encountered)
+            check(
+                rootBookmarked.lookup == word.lookup && rootBookmarked.candidates == word.candidates
+            )
             val index = word.lookup.parts.indexOfFirst { it.surface == "公務員" }.toULong()
             val chosen =
                 checkNotNull(
@@ -98,19 +113,37 @@ internal fun verifyEffectiveReaderBridge() {
                     .details!!
             check(nested.lookup.query.surface == "公務")
             check(nested.lookup.part!!.range == TextRange(TextOffset(6), TextOffset(12)))
+            val registered =
+                dispatch(bridge, Event.SetWordBookmark(owner(nested), true, 123))
+                    .effectiveReaderWord!!
+                    .details!!
+            val partRow = checkNotNull(registered.lookup.part?.row)
+            check(
+                partRow.bookmarked &&
+                    partRow.status == VocabularyStatus.NEW &&
+                    partRow.encounteredCount == 0UL
+            )
+            check(
+                registered.candidates == nested.candidates &&
+                    registered.lookup.revision == nested.lookup.revision
+            )
             val saved =
                 dispatch(
                         bridge,
                         Event.SetDictionaryPartStatus(
-                            owner(nested),
+                            owner(registered),
                             VocabularyStatus.LEARNING,
-                            123,
+                            124,
                         ),
                     )
                     .effectiveReaderWord!!
                     .details!!
             val added = checkNotNull(saved.lookup.part!!.row)
-            check(added.surface == "公務" && added.status == VocabularyStatus.LEARNING)
+            check(
+                added.surface == "公務" &&
+                    added.status == VocabularyStatus.LEARNING &&
+                    added.bookmarked
+            )
             check(added.encounteredCount == 0UL && added.registeredAtUnixMs == 123L)
             check(saved.lookup.revision == nested.lookup.revision)
             val parent =
@@ -123,7 +156,7 @@ internal fun verifyEffectiveReaderBridge() {
                     .effectiveReaderWord!!
                     .details!!
             check(restored.lookup.part == null && restored.candidates == word.candidates)
-            check(restored.token.vocabulary == word.token.vocabulary)
+            check(restored.token.vocabulary == word.token.vocabulary && restored.bookmarked)
 
             dispatch(bridge, Event.DismissReaderWord, count = 0)
             dispatch(bridge, Event.CloseDocument, count = 0)
@@ -131,6 +164,7 @@ internal fun verifyEffectiveReaderBridge() {
             val vocabulary = dispatch(bridge, Event.LoadVocabulary).vocabulary
             check(vocabulary.rows.map { it.surface }.toSet() == setOf("国家公務員", "公務"))
             check(vocabulary.rows.single { it.surface == "公務" } == added)
+            check(vocabulary.rows.all { it.bookmarked })
         }
         println(
             "PASS: Mode C JNI nested dictionary sheets, exact part registration and parent restoration"

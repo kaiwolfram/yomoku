@@ -2,7 +2,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use yomoku_core::{
     dictionary::DictionaryPartStatusCommand,
     document::VocabularyId,
-    vocabulary::{Surface, VocabularyEntry, VocabularyRow, VocabularyStatus},
+    vocabulary::{Surface, VocabularyEntry, VocabularyRow, VocabularyStatus, WordBookmarkCommand},
 };
 
 use crate::{Storage, StorageError};
@@ -99,6 +99,51 @@ impl Storage {
         Ok(Some((row, previous)))
     }
 
+    /// Apply an explicit flag and register a previously absent surface only when bookmarking.
+    pub fn set_word_bookmark(
+        &mut self,
+        command: &WordBookmarkCommand,
+    ) -> Result<Option<(VocabularyRow, Option<bool>)>, StorageError> {
+        validate_timestamp(command.occurred_at_unix_ms)?;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let existing = read_entry_by_surface(&transaction, &command.surface)?;
+        if command
+            .expected_id
+            .is_some_and(|id| existing.as_ref().is_none_or(|entry| entry.id != id))
+        {
+            return Ok(None);
+        }
+        let previous = existing.as_ref().map(|entry| entry.bookmarked);
+        let id = match existing {
+            Some(entry) => entry.id,
+            None if !command.bookmarked => return Ok(None),
+            None => {
+                register_vocabulary_in(
+                    &transaction,
+                    [&command.surface],
+                    command.occurred_at_unix_ms,
+                )?;
+                read_entry_by_surface(&transaction, &command.surface)?
+                    .ok_or(StorageError::InvalidVocabulary)?
+                    .id
+            }
+        };
+        transaction.execute(
+            "UPDATE vocabulary SET bookmarked = ?1 WHERE id = ?2 AND bookmarked != ?1",
+            (command.bookmarked, i64::from(id)),
+        )?;
+        let row = crate::vocabulary_browser::vocabulary_row_where(
+            &transaction,
+            "v.id = ?",
+            i64::from(id),
+        )?
+        .ok_or(StorageError::InvalidVocabulary)?;
+        transaction.commit()?;
+        Ok(Some((row, previous)))
+    }
+
     /// Historical-data helper, intentionally absent from app events and FFI.
     /// Permanently erase a frozen selection and its status events,
     /// occurrences and dictionary-form links in a single transaction. Retain
@@ -141,14 +186,20 @@ pub(crate) fn encode_status(status: VocabularyStatus) -> &'static str {
     }
 }
 
-type EntryColumns = (i64, String, String, i64);
+type EntryColumns = (i64, String, String, i64, bool);
 
 pub(crate) fn entry_columns(row: &rusqlite::Row<'_>) -> rusqlite::Result<EntryColumns> {
-    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+    ))
 }
 
 pub(crate) fn validate_entry(
-    (id, surface, status, timestamp): EntryColumns,
+    (id, surface, status, timestamp, bookmarked): EntryColumns,
 ) -> Result<VocabularyEntry, StorageError> {
     validate_timestamp(timestamp)?;
     let status = decode_status(&status)?;
@@ -157,6 +208,7 @@ pub(crate) fn validate_entry(
         surface: Surface::new(surface).map_err(|_| StorageError::InvalidVocabulary)?,
         status,
         registered_at_unix_ms: timestamp,
+        bookmarked,
     })
 }
 
@@ -169,7 +221,7 @@ pub(crate) fn read_entry_by_surface(
         .with_borrow_mut(|forms| forms.push(surface.as_str().to_owned()));
     connection
         .query_row(
-            "SELECT id, surface, status, registered_at_unix_ms FROM vocabulary WHERE surface = ?1",
+            "SELECT id, surface, status, registered_at_unix_ms, bookmarked FROM vocabulary WHERE surface = ?1",
             [surface.as_str()],
             entry_columns,
         )
@@ -216,7 +268,7 @@ pub(crate) fn set_vocabulary_status_in(
     validate_timestamp(occurred_at_unix_ms)?;
     let stored = connection
         .query_row(
-            "SELECT id, surface, status, registered_at_unix_ms FROM vocabulary WHERE id = ?1",
+            "SELECT id, surface, status, registered_at_unix_ms, bookmarked FROM vocabulary WHERE id = ?1",
             [i64::from(id)],
             entry_columns,
         )

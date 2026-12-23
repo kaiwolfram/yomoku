@@ -135,6 +135,7 @@ fn starts_in_library() {
                 error: None
             }),
             dictionary_part_status: None,
+            bookmark_write: None,
             reader_typography: None,
             page_length: None,
             import_summary: None,

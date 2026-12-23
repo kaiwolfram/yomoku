@@ -88,7 +88,7 @@
     <string name="statistics_occurrences">Japanese words read</string>
     <string name="statistics_statuses">Word statuses</string>
     <string name="statistics_status_legend">%1$s: %2$s (%3$.1f%%)</string>
-    <string name="statistics_today">Today</string>
+    <string name="statistics_today">Last 24h</string>
     <string name="statistics_month">Last month</string>
     <string name="statistics_quarter">Last quarter</string>
     <string name="statistics_year">Last year</string>
@@ -246,4 +246,8 @@
     <string name="anki_model_missing">Create the built-in Yomoku card format to finish setup. Existing cards will be preserved.</string>
     <string name="anki_added_toast">Added to AnkiDroid.</string>
     <string name="statistics_week">Last week</string>
+    <string name="word_bookmark">Bookmark word</string>
+    <string name="word_unbookmark">Remove bookmark</string>
+    <string name="word_bookmark_failed">Could not save word bookmark.</string>
+    <string name="vocabulary_bookmarked">Bookmarked</string>
 </resources>

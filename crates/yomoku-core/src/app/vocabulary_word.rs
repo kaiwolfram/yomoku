@@ -60,6 +60,7 @@ impl Yomoku {
                     && !model.storage_busy()
                     && model.vocabulary.word.is_none()
                     && model.dictionary_part_status.is_none()
+                    && model.bookmark_write.is_none()
                     && model.vocabulary.word_status.is_none() =>
             {
                 let Some(row) = model
@@ -115,16 +116,21 @@ impl Yomoku {
                 if word.row.id != command.id || command.occurred_at_unix_ms < 0 {
                     return Some(Command::done());
                 }
-                if word.lookup.part.is_some() || model.dictionary_part_status.is_some() {
+                if word.lookup.part.is_some()
+                    || model.dictionary_part_status.is_some()
+                    || model.bookmark_write.is_some()
+                {
                     return Some(Command::done());
                 }
                 if word.row.status == command.status {
                     model.dismiss_vocabulary_word();
                     return Some(render::render());
                 }
+                let mut changed_row = word.row.clone();
+                changed_row.status = command.status;
                 model.vocabulary_status_changes_membership =
-                    model.vocabulary.query.matches_status(word.row.status)
-                        != model.vocabulary.query.matches_status(command.status);
+                    model.vocabulary.query.matches_row(&word.row)
+                        != model.vocabulary.query.matches_row(&changed_row);
                 model.vocabulary.word_status = Some(command.clone());
                 return Some(self.dispatch_vocabulary_word(
                     StorageOperation::SetVocabularyWordStatus(command.clone()),

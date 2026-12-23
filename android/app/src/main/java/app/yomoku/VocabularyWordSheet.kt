@@ -11,7 +11,11 @@ internal fun VocabularyWordSheet(
 ) {
     val state = view.vocabulary
     val word = state.word
-    val enabled = !view.storageBusy && state.wordStatus == null && view.dictionaryPartStatus == null
+    val enabled =
+        !view.storageBusy &&
+            state.wordStatus == null &&
+            view.dictionaryPartStatus == null &&
+            view.bookmarkWrite == null
     val selection = word?.selection?.let { AnkiSelection.Vocabulary(it) }
     ObserveReaderAnkiEntries(
         selection,
@@ -37,6 +41,20 @@ internal fun VocabularyWordSheet(
                 }
             )
         },
+        bookmarked = if (part != null) part.row?.bookmarked == true else word.row.bookmarked,
+        onBookmark =
+            if (
+                selection != null &&
+                    word.candidates != null &&
+                    !lookup.loading &&
+                    lookup.error == null
+            ) {
+                { bookmarked ->
+                    dispatch(
+                        Event.SetWordBookmark(selection, bookmarked, System.currentTimeMillis())
+                    )
+                }
+            } else null,
         frameId = lookup.frameId.takeIf { word.candidates != null },
         onBack =
             if (part != null) {

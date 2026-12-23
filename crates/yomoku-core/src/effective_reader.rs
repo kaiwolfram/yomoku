@@ -76,6 +76,7 @@ pub struct EffectiveReaderWordDetails {
     pub token: EffectiveReaderToken,
     pub encountered: u64,
     pub last_seen_unix_ms: Option<i64>,
+    pub bookmarked: bool,
     pub candidates: DictionaryCandidates,
 }
 

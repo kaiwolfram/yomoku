@@ -1,16 +1,18 @@
 # Data model
 
-The current schema is version **2** and has **26 application tables** plus
+The current schema is version **4** and has **27 application tables** plus
 SQLite's internal `sqlite_sequence` table. The journal records
 [`0001_release_initial_schema`](../crates/yomoku-storage/migrations/0001_release_initial_schema.sql)
-and [`0002_statistics_today`](../crates/yomoku-storage/migrations/0002_statistics_today.sql).
+[`0002_statistics_today`](../crates/yomoku-storage/migrations/0002_statistics_today.sql),
+[`0003_feedback_identity`](../crates/yomoku-storage/migrations/0003_feedback_identity.sql), and
+[`0004_word_bookmarks`](../crates/yomoku-storage/migrations/0004_word_bookmarks.sql).
 
 | Area | Tables |
 | --- | --- |
 | Content | `sources`, `chapters`, `documents`, `chapter_texts`, `paste_content_hashes`, `imported_files`, `epub_documents`, `epub_chapters`, `epub_spans`, `epub_assets`, `epub_inline_images` |
 | Analysis and vocabulary | `chapter_analyses`, `analyzed_tokens`, `vocabulary`, `vocabulary_status_events` |
 | Progress and history | `reading_positions`, `reader_word_markers`, `library_read_clock`, `completion_commands`, `reading_completions`, `completion_analyses`, `reading_occurrences` |
-| Settings and schema | `reader_settings`, `anki_settings`, `statistics_settings`, `schema_migrations` |
+| Settings and schema | `reader_settings`, `anki_settings`, `statistics_settings`, `feedback_identity`, `schema_migrations` |
 
 ## Initialization and compatibility
 
@@ -57,6 +59,12 @@ Vocabulary uses exact surface identity. Imports register previously unseen Japan
 surfaces without changing existing status. Explicit status history supports the
 five statuses. Deleting vocabulary removes its events/occurrences without causing
 existing books to register it again. There are no custom dictionary records.
+
+Migration 4 adds a checked boolean `vocabulary.bookmarked` column defaulting
+to false and a partial surface index for bookmarked entries. Explicit bookmarking
+can register an absent exact surface as New and sets the flag in the same transaction.
+Flag changes preserve existing status and reading events. Old databases and backups
+migrate with all existing words unbookmarked.
 
 ## Library read status
 
@@ -120,5 +128,5 @@ coalescing later selections even after navigation. Statistics Retry retries fail
 preference operations. Missing or invalid settings are errors and are never repaired.
 
 The `last_quarter` value selects the rolling three-month interval.
-The `today` value selects a rolling 24-hour interval grouped by UTC hour using
+The `today` value is displayed as Last 24h and selects a rolling 24-hour interval grouped by UTC hour using
 the existing millisecond reading and vocabulary history.

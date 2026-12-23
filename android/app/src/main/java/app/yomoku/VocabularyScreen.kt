@@ -30,7 +30,7 @@ internal fun VocabularyScreen(
     val query = state.query
     // Presentation may retain a successful sort, but pagination always uses core state below.
     var presentation by
-        remember(sessionKey, query.prefix, query.statuses) {
+        remember(sessionKey, query.prefix, query.statuses, query.bookmarkedOnly) {
             mutableStateOf(VocabularyPresentation(query.sort))
         }
     val nextPresentation = presentation.update(state)
@@ -38,12 +38,16 @@ internal fun VocabularyScreen(
     val displayed = nextPresentation.display(state)
     val anchor = remember(sessionKey, query) { VocabularyScrollAnchor() }
     SideEffect { anchor.replace(displayed.rows, scroll) }
-    val enabled = (!view.storageBusy || state.loading) && state.wordStatus == null
+    val enabled =
+        (!view.storageBusy || state.loading) &&
+            state.wordStatus == null &&
+            view.bookmarkWrite == null
     val canOpenWord =
         !view.storageBusy &&
             !state.loading &&
             state.wordStatus == null &&
-            view.dictionaryPartStatus == null
+            view.dictionaryPartStatus == null &&
+            view.bookmarkWrite == null
     VocabularyWordSheet(view, dispatch, ankiBrowser)
     // The core owns attempted/error state. Resuming visibility or unrelated work
     // can start an unattempted read, but cannot retry a failed page.
@@ -129,6 +133,19 @@ internal fun VocabularyScreen(
                             modifier = Modifier.testTag("vocabulary_status_${status.name}"),
                         )
                     }
+                    FilterChip(
+                        selected = query.bookmarkedOnly,
+                        onClick = {
+                            dispatch(
+                                Event.SetVocabularyQuery(
+                                    query.copy(bookmarkedOnly = !query.bookmarkedOnly)
+                                )
+                            )
+                        },
+                        enabled = enabled,
+                        label = { Text(stringResource(R.string.vocabulary_bookmarked)) },
+                        modifier = Modifier.testTag("vocabulary_bookmarked"),
+                    )
                 }
                 VocabularySortMenu(query.sort, enabled) {
                     dispatch(Event.SetVocabularyQuery(query.copy(sort = it)))
