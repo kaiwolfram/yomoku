@@ -227,6 +227,7 @@ class DictionaryPartsTest {
             await { it.effectiveReaderWord?.details != null }
             val root = core.view.effectiveReaderWord!!.details!!
             val bookmark = compose.onNodeWithTag("word_bookmark")
+            captureUiTrial(compose, "word-sheet")
             bookmark.assertContentDescriptionEquals("Bookmark word").performClick()
             await { it.effectiveReaderWord?.details?.bookmarked == true }
             bookmark.assertContentDescriptionEquals("Remove bookmark")
@@ -238,6 +239,7 @@ class DictionaryPartsTest {
             bookmark.assertContentDescriptionEquals("Bookmark word").performClick()
             await { it.effectiveReaderWord?.details?.lookup?.part?.row?.bookmarked == true }
             val part = core.view.effectiveReaderWord!!.details!!.lookup.part!!.row!!
+            captureUiTrial(compose, "word-sheet-part")
             assertEquals(VocabularyStatus.NEW, part.status)
             assertEquals(0UL, part.encounteredCount)
             bookmark.assertContentDescriptionEquals("Remove bookmark")

@@ -270,7 +270,7 @@ internal fun ReaderWordPanel(
                                 ),
                         ),
                     modifier =
-                        Modifier.weight(1f, fill = false)
+                        Modifier.weight(1f)
                             .heightIn(max = windowHeight * 0.25f)
                             .verticalScroll(frame.headerScroll)
                             .testTag("word_surface"),
@@ -303,7 +303,7 @@ internal fun ReaderWordPanel(
                             stringResource(
                                 if (bookmarked) R.string.word_unbookmark else R.string.word_bookmark
                             ),
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(18.dp).testTag("word_bookmark_icon"),
                     )
                 }
             }

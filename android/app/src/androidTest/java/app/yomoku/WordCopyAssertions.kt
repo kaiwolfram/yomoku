@@ -50,20 +50,33 @@ internal fun assertCopiedWord(compose: ComposeTestRule, context: Context, expect
         .assertContentDescriptionEquals("Copy word")
         .assertWidthIsEqualTo(48.dp)
         .assertHeightIsEqualTo(48.dp)
-    val icon =
+    val bookmark =
         compose
-            .onNodeWithTag("word_copy_icon", useUnmergedTree = true)
-            .assertWidthIsEqualTo(18.dp)
-            .assertHeightIsEqualTo(18.dp)
+            .onNodeWithTag("word_bookmark")
+            .assertIsDisplayed()
+            .assertWidthIsEqualTo(48.dp)
+            .assertHeightIsEqualTo(48.dp)
+            .getUnclippedBoundsInRoot()
+    val copy = button.getUnclippedBoundsInRoot()
+    val panel = compose.onNodeWithTag("reader_word_panel").getUnclippedBoundsInRoot()
+    assertEquals(panel.right.value - 16f, bookmark.right.value, 1f)
+    assertEquals(bookmark.left.value, copy.right.value, 1f)
     val surface =
         compose.onNodeWithTag("word_surface", useUnmergedTree = true).getUnclippedBoundsInRoot()
-    assertEquals(surface.right.value, button.getUnclippedBoundsInRoot().left.value, 1f)
-    val iconBounds = icon.getUnclippedBoundsInRoot()
-    assertEquals(
-        (surface.top.value + surface.bottom.value) / 2,
-        (iconBounds.top.value + iconBounds.bottom.value) / 2,
-        1f,
-    )
+    assertEquals(surface.right.value, copy.left.value, 1f)
+    for (tag in listOf("word_copy_icon", "word_bookmark_icon")) {
+        val icon =
+            compose
+                .onNodeWithTag(tag, useUnmergedTree = true)
+                .assertWidthIsEqualTo(18.dp)
+                .assertHeightIsEqualTo(18.dp)
+                .getUnclippedBoundsInRoot()
+        assertEquals(
+            (surface.top.value + surface.bottom.value) / 2,
+            (icon.top.value + icon.bottom.value) / 2,
+            1f,
+        )
+    }
     button.performTouchInput { click(Offset(4f, centerY)) }
     compose.runOnIdle {
         val clip = context.getSystemService(ClipboardManager::class.java).primaryClip!!
