@@ -21,7 +21,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import app.yomoku.shared.*
 
@@ -245,7 +248,6 @@ private fun StatisticsPlot(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (status != null) Checkbox(checked = visible, onCheckedChange = null)
                     Canvas(Modifier.size(24.dp, 16.dp)) {
                         drawLine(
                             if (visible) colors[index] else axis,
@@ -254,7 +256,20 @@ private fun StatisticsPlot(
                             strokeWidth = 3.dp.toPx(),
                         )
                     }
-                    Text(legend, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        buildAnnotatedString {
+                            append(legend)
+                            if (status != null && !visible) {
+                                val start = legend.indexOf(label)
+                                addStyle(
+                                    SpanStyle(textDecoration = TextDecoration.LineThrough),
+                                    start,
+                                    start + label.length,
+                                )
+                            }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
         }

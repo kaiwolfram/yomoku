@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.yomoku.shared.*
@@ -410,8 +411,19 @@ class StatisticsScreenTest {
             compose.onNode(bound).assertIsDisplayed()
         }
 
+        fun assertStrikeThrough(choice: VocabularyStatus, expected: String?) {
+            val text = status(choice).fetchSemanticsNode().config[SemanticsProperties.Text].single()
+            val struck =
+                text.spanStyles.filter { it.item.textDecoration == TextDecoration.LineThrough }
+            assertEquals(
+                listOfNotNull(expected),
+                struck.map { text.text.substring(it.start, it.end) },
+            )
+        }
+
         assertBound("60")
         assertBound("0")
+        assertStrikeThrough(VocabularyStatus.NEW, null)
         status(VocabularyStatus.LEARNING)
             .assertIsOn()
             .performClick()
@@ -422,6 +434,8 @@ class StatisticsScreenTest {
             .performClick()
             .assertIsOff()
             .assertTextEquals("Known: 60 (40.0%)")
+        assertStrikeThrough(VocabularyStatus.KNOWN, "Known")
+        captureUiTrial(compose, "statistics-hidden")
         assertBound("50")
         assertBound("10")
         scroll.performScrollToNode(plot)
@@ -441,6 +455,7 @@ class StatisticsScreenTest {
         compose.onNode(hasText("50") and card).assertDoesNotExist()
         compose.onNode(hasText("10") and card).assertDoesNotExist()
         status(VocabularyStatus.NEW).assertIsOff().performClick().assertIsOn()
+        assertStrikeThrough(VocabularyStatus.NEW, null)
         scroll.performScrollToNode(plot)
         compose.onNode(plot).assertContentDescriptionEquals("Word statuses: New 10 → 30")
         compose.onNode(empty).assertDoesNotExist()
