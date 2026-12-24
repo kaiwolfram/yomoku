@@ -95,6 +95,13 @@ internal fun verifyStatisticsBridge() {
                 check(dictionary.calls.get() == calls)
                 retained = data
             }
+            val filtered = dispatch(bridge, Event.ToggleStatisticsStatus(VocabularyStatus.KNOWN), 1)
+            check(filtered.statistics.hiddenStatuses == listOf(VocabularyStatus.KNOWN))
+            check(
+                filtered.statistics.data == retained &&
+                    filtered.statistics.query?.asOfUnixMs == asOf
+            )
+            check(!filtered.statistics.loading)
             dispatch(bridge, Event.OpenSettings)
             check(ViewModel.bincodeDeserialize(bridge.view()).statistics.data == retained)
             val returned = dispatch(bridge, Event.CloseSettings)
@@ -106,8 +113,9 @@ internal fun verifyStatisticsBridge() {
         }
         val calls = dictionary.calls.get()
         NativeBridge(database.path, listener, dictionary).use { bridge ->
-            val restored = dispatch(bridge, Event.LoadStatisticsTimeframe, 1)
+            val restored = dispatch(bridge, Event.LoadStatisticsPreferences, 1)
             check(restored.statistics.timeframe == StatisticsTimeframe.TODAY)
+            check(restored.statistics.hiddenStatuses == listOf(VocabularyStatus.KNOWN))
             dispatch(bridge, Event.SelectDestination(Destination.STATISTICS))
             val prior = checkNotNull(retained)
             val result =

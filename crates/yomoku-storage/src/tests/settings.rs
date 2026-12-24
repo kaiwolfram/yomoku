@@ -1,6 +1,23 @@
 use yomoku_core::{document::PasteText, pagination::PageLength};
 
+use yomoku_core::{
+    statistics::{StatisticsPreferenceUpdate, StatisticsPreferences, StatisticsTimeframe},
+    vocabulary::VocabularyStatus,
+};
+
 use super::*;
+
+fn save_timeframe(
+    storage: &mut Storage,
+    timeframe: StatisticsTimeframe,
+) -> Result<StatisticsTimeframe, StorageError> {
+    storage
+        .save_statistics_preferences(StatisticsPreferenceUpdate {
+            timeframe: Some(timeframe),
+            hidden_statuses: None,
+        })
+        .map(|preferences| preferences.timeframe)
+}
 
 #[test]
 fn fresh_reader_page_length_defaults_to_250_and_reopens_unchanged() {
@@ -197,19 +214,19 @@ fn statistics_timeframe_defaults_to_all_time_and_reopens_with_other_settings() {
     use yomoku_core::statistics::StatisticsTimeframe::*;
     let database = TestDatabase::new();
     let mut storage = Storage::open(database.path()).unwrap();
-    assert_eq!(storage.statistics_timeframe().unwrap(), AllTime);
+    assert_eq!(storage.statistics_preferences().unwrap().timeframe, AllTime);
     storage.save_page_length(PageLength::Characters750).unwrap();
     for value in [LastWeek, LastMonth, LastQuarter, LastYear, AllTime, Today] {
-        assert_eq!(storage.save_statistics_timeframe(value).unwrap(), value);
+        assert_eq!(save_timeframe(&mut storage, value).unwrap(), value);
         drop(storage);
         storage = Storage::open(database.path()).unwrap();
-        assert_eq!(storage.statistics_timeframe().unwrap(), value);
+        assert_eq!(storage.statistics_preferences().unwrap().timeframe, value);
         assert_eq!(storage.page_length().unwrap(), PageLength::Characters750);
     }
     assert!(storage
         .connection
         .execute(
-            "INSERT INTO statistics_settings VALUES (2, 'last_year')",
+            "INSERT INTO statistics_settings (id, timeframe) VALUES (2, 'last_year')",
             []
         )
         .is_err());
@@ -222,11 +239,11 @@ fn statistics_timeframe_defaults_to_all_time_and_reopens_with_other_settings() {
         .execute("DELETE FROM statistics_settings", [])
         .unwrap();
     assert!(matches!(
-        storage.statistics_timeframe(),
+        storage.statistics_preferences(),
         Err(StorageError::InvalidSettings)
     ));
     assert!(matches!(
-        storage.save_statistics_timeframe(LastWeek),
+        save_timeframe(&mut storage, LastWeek),
         Err(StorageError::InvalidSettings)
     ));
 }
@@ -250,12 +267,15 @@ fn statistics_today_migration_preserves_the_version_one_preference() {
     drop(connection);
 
     let mut storage = Storage::open(database.path()).unwrap();
-    assert_eq!(storage.schema_version().unwrap(), 4);
-    assert_eq!(storage.statistics_timeframe().unwrap(), LastQuarter);
-    assert_eq!(storage.save_statistics_timeframe(Today).unwrap(), Today);
+    assert_eq!(storage.schema_version().unwrap(), 5);
+    assert_eq!(
+        storage.statistics_preferences().unwrap().timeframe,
+        LastQuarter
+    );
+    assert_eq!(save_timeframe(&mut storage, Today).unwrap(), Today);
     drop(storage);
     let storage = Storage::open(database.path()).unwrap();
-    assert_eq!(storage.statistics_timeframe().unwrap(), Today);
+    assert_eq!(storage.statistics_preferences().unwrap().timeframe, Today);
 }
 
 #[test]
@@ -265,26 +285,68 @@ fn statistics_timeframe_write_failure_keeps_previous_value_and_can_retry() {
     let mut storage = Storage::open(database.path()).unwrap();
     storage.connection.execute_batch("CREATE TRIGGER fail_timeframe BEFORE UPDATE ON statistics_settings BEGIN SELECT RAISE(ABORT, 'fixture'); END;").unwrap();
     assert!(matches!(
-        storage.save_statistics_timeframe(LastYear),
+        save_timeframe(&mut storage, LastYear),
         Err(StorageError::Sqlite(_))
     ));
-    assert_eq!(storage.statistics_timeframe().unwrap(), AllTime);
+    assert_eq!(storage.statistics_preferences().unwrap().timeframe, AllTime);
     assert!(storage.connection.is_autocommit());
     storage
         .connection
         .execute_batch("DROP TRIGGER fail_timeframe")
         .unwrap();
-    assert_eq!(
-        storage.save_statistics_timeframe(LastYear).unwrap(),
-        LastYear
-    );
+    assert_eq!(save_timeframe(&mut storage, LastYear).unwrap(), LastYear);
     drop(storage);
     assert_eq!(
         Storage::open(database.path())
             .unwrap()
-            .statistics_timeframe()
-            .unwrap(),
+            .statistics_preferences()
+            .unwrap()
+            .timeframe,
         LastYear
+    );
+}
+
+#[test]
+fn statistics_visibility_migrates_v4_and_saves_independently_of_the_timeframe() {
+    let database = TestDatabase::new();
+    let mut connection = Connection::open(database.path()).unwrap();
+    migrate(&mut connection, &MIGRATIONS[..4]).unwrap();
+    connection
+        .execute("UPDATE statistics_settings SET timeframe = 'today'", [])
+        .unwrap();
+    drop(connection);
+
+    let mut storage = Storage::open(database.path()).unwrap();
+    let mut expected = StatisticsPreferences {
+        timeframe: StatisticsTimeframe::Today,
+        hidden_statuses: vec![],
+    };
+    assert_eq!(storage.statistics_preferences().unwrap(), expected);
+    expected.hidden_statuses = VocabularyStatus::ALL.to_vec();
+    assert_eq!(
+        storage
+            .save_statistics_preferences(StatisticsPreferenceUpdate {
+                timeframe: None,
+                hidden_statuses: Some(expected.hidden_statuses.clone()),
+            })
+            .unwrap(),
+        expected
+    );
+    expected.timeframe = StatisticsTimeframe::LastWeek;
+    save_timeframe(&mut storage, expected.timeframe).unwrap();
+    drop(storage);
+
+    let mut storage = Storage::open(database.path()).unwrap();
+    assert_eq!(storage.statistics_preferences().unwrap(), expected);
+    expected.hidden_statuses.clear();
+    assert_eq!(
+        storage
+            .save_statistics_preferences(StatisticsPreferenceUpdate {
+                timeframe: None,
+                hidden_statuses: Some(vec![]),
+            })
+            .unwrap(),
+        expected
     );
 }
 
@@ -293,7 +355,7 @@ fn rolling_quarter_is_saved_under_its_own_name_and_restored() {
     use yomoku_core::statistics::StatisticsTimeframe::LastQuarter;
     let database = TestDatabase::new();
     let mut storage = Storage::open(database.path()).unwrap();
-    storage.save_statistics_timeframe(LastQuarter).unwrap();
+    save_timeframe(&mut storage, LastQuarter).unwrap();
     let slot: String = storage
         .connection
         .query_row("SELECT timeframe FROM statistics_settings", [], |row| {
@@ -305,8 +367,9 @@ fn rolling_quarter_is_saved_under_its_own_name_and_restored() {
     assert_eq!(
         Storage::open(database.path())
             .unwrap()
-            .statistics_timeframe()
-            .unwrap(),
+            .statistics_preferences()
+            .unwrap()
+            .timeframe,
         LastQuarter
     );
 }

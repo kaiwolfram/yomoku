@@ -102,7 +102,7 @@ fn history(path: &Path) -> Vec<(i64, String)> {
 fn current_schema_has_only_release_tables_and_reopens_without_writes() {
     let database = TestDatabase::new();
     let storage = Storage::open(database.path()).unwrap();
-    assert_eq!(storage.schema_version().unwrap(), 4);
+    assert_eq!(storage.schema_version().unwrap(), 5);
     let tables: Vec<String> = storage.connection.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
     let mut expected = vec![
         "sources",
@@ -213,6 +213,7 @@ fn current_schema_has_only_release_tables_and_reopens_without_writes() {
             (2, "0002_statistics_today".into()),
             (3, "0003_feedback_identity".into()),
             (4, "0004_word_bookmarks".into()),
+            (5, "0005_statistics_status_visibility".into()),
         ]
     );
     assert_eq!(
@@ -235,7 +236,7 @@ fn current_schema_has_only_release_tables_and_reopens_without_writes() {
     let bytes = fs::read(database.path()).unwrap();
     for _ in 0..3 {
         let storage = Storage::open(database.path()).unwrap();
-        assert_eq!(storage.schema_version().unwrap(), 4);
+        assert_eq!(storage.schema_version().unwrap(), 5);
         assert!(storage
             .connection
             .pragma_query_value(None, "foreign_keys", |r| r.get::<_, bool>(0))
@@ -254,7 +255,7 @@ fn concurrent_initialization_records_each_migration_once() {
             let path = database.path();
             scope.spawn(move || {
                 barrier.wait();
-                assert_eq!(Storage::open(path).unwrap().schema_version().unwrap(), 4);
+                assert_eq!(Storage::open(path).unwrap().schema_version().unwrap(), 5);
             });
         }
     });
@@ -265,6 +266,7 @@ fn concurrent_initialization_records_each_migration_once() {
             (2, "0002_statistics_today".into()),
             (3, "0003_feedback_identity".into()),
             (4, "0004_word_bookmarks".into()),
+            (5, "0005_statistics_status_visibility".into()),
         ]
     );
 }

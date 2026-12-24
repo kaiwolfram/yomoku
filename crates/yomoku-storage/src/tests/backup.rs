@@ -4,7 +4,8 @@ use yomoku_core::{
     document::{TextAnchor, TextOffset, TextRange},
     pagination::{PageLength, ReadingPosition},
     reader::{ReaderAnalysis, ReaderPage},
-    statistics::StatisticsTimeframe,
+    statistics::{StatisticsPreferenceUpdate, StatisticsPreferences, StatisticsTimeframe},
+    vocabulary::VocabularyStatus,
 };
 
 use super::{imports::fixture, positions::position, *};
@@ -101,8 +102,11 @@ fn compact_wal_snapshot_restores_every_table_and_id_sequence() {
     storage.record_effective_page_completion(&command).unwrap();
     storage.delete_document(deleted_id).unwrap();
     storage.save_page_length(PageLength::Characters500).unwrap();
-    storage
-        .save_statistics_timeframe(StatisticsTimeframe::Today)
+    let statistics_preferences = storage
+        .save_statistics_preferences(StatisticsPreferenceUpdate {
+            timeframe: Some(StatisticsTimeframe::Today),
+            hidden_statuses: Some(vec![VocabularyStatus::New, VocabularyStatus::Ignored]),
+        })
         .unwrap();
     storage
         .save_anki_default_deck(Some(7.try_into().unwrap()))
@@ -138,6 +142,10 @@ fn compact_wal_snapshot_restores_every_table_and_id_sequence() {
 
     Storage::restore_backup_snapshot(&target.path(), &snapshot.path()).unwrap();
     let mut restored = Storage::open(target.path()).unwrap();
+    assert_eq!(
+        restored.statistics_preferences().unwrap(),
+        statistics_preferences
+    );
     let mut statement = source_db
         .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")
         .unwrap();
@@ -174,7 +182,7 @@ fn old_release_snapshot_migrates_and_corrupt_candidates_leave_destination_intact
     drop(old);
     Storage::restore_backup_snapshot(&target.path(), &snapshot.path()).unwrap();
     let restored = Storage::open(target.path()).unwrap();
-    assert_eq!(restored.schema_version().unwrap(), 4);
+    assert_eq!(restored.schema_version().unwrap(), 5);
     assert!(
         !restored
             .vocabulary_entry(&yomoku_core::vocabulary::Surface::new("犬").unwrap())
@@ -183,8 +191,11 @@ fn old_release_snapshot_migrates_and_corrupt_candidates_leave_destination_intact
             .bookmarked
     );
     assert_eq!(
-        restored.statistics_timeframe().unwrap(),
-        StatisticsTimeframe::LastWeek
+        restored.statistics_preferences().unwrap(),
+        StatisticsPreferences {
+            timeframe: StatisticsTimeframe::LastWeek,
+            hidden_statuses: vec![],
+        }
     );
     assert_eq!(
         history(&snapshot.path()),
@@ -193,6 +204,7 @@ fn old_release_snapshot_migrates_and_corrupt_candidates_leave_destination_intact
             (2, MIGRATIONS[1].name.to_owned()),
             (3, MIGRATIONS[2].name.to_owned()),
             (4, MIGRATIONS[3].name.to_owned()),
+            (5, MIGRATIONS[4].name.to_owned()),
         ]
     );
     drop(restored);

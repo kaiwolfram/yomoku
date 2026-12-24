@@ -1,11 +1,12 @@
 # Data model
 
-The current schema is version **4** and has **27 application tables** plus
+The current schema is version **5** and has **27 application tables** plus
 SQLite's internal `sqlite_sequence` table. The journal records
-[`0001_release_initial_schema`](../crates/yomoku-storage/migrations/0001_release_initial_schema.sql)
+[`0001_release_initial_schema`](../crates/yomoku-storage/migrations/0001_release_initial_schema.sql),
 [`0002_statistics_today`](../crates/yomoku-storage/migrations/0002_statistics_today.sql),
-[`0003_feedback_identity`](../crates/yomoku-storage/migrations/0003_feedback_identity.sql), and
-[`0004_word_bookmarks`](../crates/yomoku-storage/migrations/0004_word_bookmarks.sql).
+[`0003_feedback_identity`](../crates/yomoku-storage/migrations/0003_feedback_identity.sql),
+[`0004_word_bookmarks`](../crates/yomoku-storage/migrations/0004_word_bookmarks.sql), and
+[`0005_statistics_status_visibility`](../crates/yomoku-storage/migrations/0005_statistics_status_visibility.sql).
 
 | Area | Tables |
 | --- | --- |
@@ -118,7 +119,7 @@ There are no submission/model-creation journals, export history or startup repla
 
 ## Statistics preference
 
-The required `statistics_settings` singleton (`id = 1`) stores one of
+The required `statistics_settings` singleton (`id = 1`) stores a timeframe of
 `today`, `last_week`, `last_month`, `last_quarter`, `last_year`, or `all_time`.
 Migration 2 extends the constraint to allow `today` and copies the saved preference.
 New databases default to `all_time`, and existing databases and backups retain
@@ -126,6 +127,10 @@ their saved preference. All-time grouping is calculated per query. Native typed
 read/save effects share the SQLite FIFO; one preference request runs at a time,
 coalescing later selections even after navigation. Statistics Retry retries failed
 preference operations. Missing or invalid settings are errors and are never repaired.
+
+Migration 5 adds `hidden_status_mask`. Bits 0 through 4 correspond to New,
+Learning, Familiar, Known, and Ignored. Zero is the default and shows all five
+statuses. The mask applies to all timeframes and is included in manual backups.
 
 The `last_quarter` value selects the rolling three-month interval.
 The `today` value is displayed as Last 24h and selects a rolling 24-hour interval grouped by UTC hour using

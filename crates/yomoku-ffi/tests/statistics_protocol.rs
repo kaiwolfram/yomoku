@@ -1,8 +1,12 @@
 use crux_core::bridge::{BincodeFfiFormat, FfiFormat};
 use yomoku_core::{
     app::Event,
-    statistics::{statistics_buckets, StatisticsQuery, StatisticsTimeframe},
+    statistics::{
+        statistics_buckets, StatisticsPreferenceUpdate, StatisticsPreferences, StatisticsQuery,
+        StatisticsTimeframe,
+    },
     storage::{StorageOperation, StorageResult},
+    vocabulary::VocabularyStatus,
 };
 
 #[test]
@@ -33,7 +37,8 @@ fn statistics_worker_requests_results_and_callbacks_have_no_shell_codec() {
 #[test]
 fn statistics_preference_public_events_round_trip_and_native_effects_stay_private() {
     for event in [
-        Event::LoadStatisticsTimeframe,
+        Event::LoadStatisticsPreferences,
+        Event::ToggleStatisticsStatus(VocabularyStatus::Known),
         Event::SetAnkiDefaultDeck(Some(7)),
         Event::RetryAnkiSettings,
         Event::DismissAnkiAddedNotice(u64::MAX),
@@ -46,23 +51,22 @@ fn statistics_preference_public_events_round_trip_and_native_effects_stay_privat
         );
     }
     for operation in [
-        StorageOperation::LoadStatisticsTimeframe,
-        StorageOperation::SaveStatisticsTimeframe(StatisticsTimeframe::LastWeek),
+        StorageOperation::LoadStatisticsPreferences,
+        StorageOperation::SaveStatisticsPreferences(StatisticsPreferenceUpdate {
+            timeframe: None,
+            hidden_statuses: Some(vec![VocabularyStatus::Known]),
+        }),
     ] {
         assert!(BincodeFfiFormat::serialize(&mut vec![], &operation).is_err());
     }
-    for result in [
-        StorageResult::StatisticsTimeframeLoaded(StatisticsTimeframe::LastWeek),
-        StorageResult::StatisticsTimeframeSaved(StatisticsTimeframe::AllTime),
-    ] {
-        assert!(BincodeFfiFormat::serialize(&mut vec![], &result).is_err());
-    }
+    let result = StorageResult::StatisticsPreferences(StatisticsPreferences {
+        timeframe: StatisticsTimeframe::LastWeek,
+        hidden_statuses: vec![VocabularyStatus::Known],
+    });
+    assert!(BincodeFfiFormat::serialize(&mut vec![], &result).is_err());
     assert!(BincodeFfiFormat::serialize(
         &mut vec![],
-        &Event::StatisticsTimeframeFinished(
-            1,
-            StorageResult::StatisticsTimeframeLoaded(StatisticsTimeframe::LastWeek)
-        )
+        &Event::StatisticsPreferencesFinished(1, result)
     )
     .is_err());
 }

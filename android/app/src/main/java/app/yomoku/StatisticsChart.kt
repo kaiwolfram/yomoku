@@ -3,6 +3,7 @@ package app.yomoku
 import app.yomoku.shared.StatisticsBuckets
 import app.yomoku.shared.StatisticsGrouping
 import app.yomoku.shared.StatisticsValues
+import app.yomoku.shared.VocabularyStatus
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -34,12 +35,24 @@ internal enum class StatisticsChart(val title: Int, val lines: List<Int>) {
 internal data class StatisticsPoint(val unixMs: Long, val values: List<ULong>)
 
 /** Preserve exact unsigned lifetime values; convert only relative drawing distances. */
-internal class StatisticsDataset(data: StatisticsBuckets, chart: StatisticsChart) {
+internal class StatisticsDataset(
+    data: StatisticsBuckets,
+    chart: StatisticsChart,
+    hiddenStatuses: List<VocabularyStatus> = emptyList(),
+) {
     val points =
         listOf(StatisticsPoint(data.startUnixMs, chart.values(data.opening))) +
             data.buckets.map { StatisticsPoint(it.endExclusiveUnixMs, chart.values(it.values)) }
-    val minimum = points.minOf { it.values.min() }
-    val maximum = points.maxOf { it.values.max() }
+    val visibleLines =
+        when (chart) {
+            StatisticsChart.OCCURRENCES -> listOf(0)
+            StatisticsChart.STATUSES ->
+                VocabularyStatus.entries.indices.filter {
+                    VocabularyStatus.entries[it] !in hiddenStatuses
+                }
+        }
+    val minimum = visibleLines.minOfOrNull { line -> points.minOf { it.values[line] } }
+    val maximum = visibleLines.maxOfOrNull { line -> points.maxOf { it.values[line] } }
 
     fun x(point: StatisticsPoint): Float {
         val span = points.last().unixMs - points.first().unixMs
@@ -47,9 +60,12 @@ internal class StatisticsDataset(data: StatisticsBuckets, chart: StatisticsChart
         else ((point.unixMs - points.first().unixMs).toDouble() / span.toDouble()).toFloat()
     }
 
-    fun y(value: ULong): Float =
-        if (maximum == minimum) 0.5f
+    fun y(value: ULong): Float {
+        val minimum = minimum ?: return 0.5f
+        val maximum = checkNotNull(maximum)
+        return if (maximum == minimum) 0.5f
         else (1.0 - (value - minimum).toDouble() / (maximum - minimum).toDouble()).toFloat()
+    }
 }
 
 internal fun statisticsDate(unixMs: Long): String =

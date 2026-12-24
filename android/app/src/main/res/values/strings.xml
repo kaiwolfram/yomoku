@@ -88,6 +88,7 @@
     <string name="statistics_occurrences">Japanese words read</string>
     <string name="statistics_statuses">Word statuses</string>
     <string name="statistics_status_legend">%1$s: %2$s (%3$.1f%%)</string>
+    <string name="statistics_select_status">Select a status to show.</string>
     <string name="statistics_today">Last 24h</string>
     <string name="statistics_month">Last month</string>
     <string name="statistics_quarter">Last quarter</string>

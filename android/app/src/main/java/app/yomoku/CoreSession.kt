@@ -351,7 +351,7 @@ internal class CoreSession(
     init {
         dispatch(Event.RefreshLibrary)
         dispatch(Event.LoadAnkiSettings)
-        dispatch(Event.LoadStatisticsTimeframe)
+        dispatch(Event.LoadStatisticsPreferences)
     }
 
     fun dispatch(event: Event) {
@@ -427,7 +427,7 @@ internal class CoreSession(
     }
 
     private fun finishClosing() {
-        if (closing) {
+        if (closing && !view.statistics.savingPreferences) {
             if (
                 !view.storageBusy &&
                     !view.completionSavePending &&

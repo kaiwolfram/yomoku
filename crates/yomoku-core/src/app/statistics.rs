@@ -52,7 +52,7 @@ impl Yomoku {
         let save = if matches!(event, Event::SetStatisticsTimeframe { .. })
             && (changed || !model.statistics_preference_loaded)
         {
-            model.statistics_preference_dirty = true;
+            model.statistics_preference_dirty.timeframe = Some(timeframe);
             model.statistics_preference_error = None;
             self.dispatch_statistics_preference(model)
         } else {

@@ -22,6 +22,8 @@ internal fun verifyStatisticsCodecs(dir: String) {
         val bytes = File(dir, "statistics-view-$index.bin").readBytes()
         val view = ViewModel.bincodeDeserialize(bytes)
         val state = view.statistics
+        check(state.hiddenStatuses == listOf(VocabularyStatus.LEARNING, VocabularyStatus.KNOWN))
+        check(state.savingPreferences)
         check(state.timeframe == timeframe && state.query?.timeframe == timeframe)
         check(state.query.asOfUnixMs == 1_800_000_000_123L)
         val data = checkNotNull(state.data)

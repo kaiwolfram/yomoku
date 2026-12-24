@@ -77,6 +77,32 @@ class StatisticsDatasetTest {
         assertEquals("1970-01-01", statisticsDate(86_399_999))
         assertEquals("1970-01-02", statisticsDate(86_400_000))
     }
+
+    @Test
+    fun statusBoundsUseOnlyVisibleLinesAcrossTheWholeInterval() {
+        val data = statisticsFixture()
+        val filtered =
+            StatisticsDataset(
+                data,
+                StatisticsChart.STATUSES,
+                listOf(VocabularyStatus.LEARNING, VocabularyStatus.KNOWN),
+            )
+        assertEquals(listOf(0, 2, 4), filtered.visibleLines)
+        assertEquals(10UL, filtered.minimum)
+        assertEquals(50UL, filtered.maximum)
+        assertEquals(0f, filtered.y(50UL))
+        assertEquals(1f, filtered.y(10UL))
+
+        val empty = StatisticsDataset(data, StatisticsChart.STATUSES, VocabularyStatus.entries)
+        assertTrue(empty.visibleLines.isEmpty())
+        assertNull(empty.minimum)
+        assertNull(empty.maximum)
+
+        val occurrences =
+            StatisticsDataset(data, StatisticsChart.OCCURRENCES, VocabularyStatus.entries)
+        assertEquals(85_000UL, occurrences.minimum)
+        assertEquals(100_000UL, occurrences.maximum)
+    }
 }
 
 internal fun statisticsFixture(

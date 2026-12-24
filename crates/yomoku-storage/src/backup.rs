@@ -75,7 +75,7 @@ fn validated_snapshot(path: &Path) -> Result<Storage, BackupError> {
         .reader_typography()
         .map_err(|_| BackupError::InvalidBackup)?;
     storage
-        .statistics_timeframe()
+        .statistics_preferences()
         .map_err(|_| BackupError::InvalidBackup)?;
     storage
         .anki_default_deck()

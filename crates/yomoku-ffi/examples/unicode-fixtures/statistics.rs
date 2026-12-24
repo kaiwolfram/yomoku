@@ -15,6 +15,7 @@ use yomoku_core::{
         StatisticsValues,
     },
     storage::DocumentError,
+    vocabulary::VocabularyStatus,
 };
 
 pub fn exchange(dir: &Path, writing: bool) -> Result<(), Box<dyn Error>> {
@@ -53,6 +54,8 @@ pub fn exchange(dir: &Path, writing: bool) -> Result<(), Box<dyn Error>> {
         let mut view = Core::<Yomoku>::new().view();
         view.statistics = StatisticsState {
             timeframe,
+            hidden_statuses: vec![VocabularyStatus::Learning, VocabularyStatus::Known],
+            saving_preferences: true,
             query: Some(query),
             loading: false,
             error: None,

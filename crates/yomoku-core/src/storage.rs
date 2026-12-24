@@ -89,10 +89,13 @@ pub enum StorageOperation {
     LoadAnkiSettings,
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
-    LoadStatisticsTimeframe,
+    LoadStatisticsPreferences,
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
-    SaveStatisticsTimeframe(crate::statistics::StatisticsTimeframe),
+    SaveStatisticsPreferences(
+        #[cfg_attr(feature = "facet_typegen", facet(opaque))]
+        crate::statistics::StatisticsPreferenceUpdate,
+    ),
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
     SaveAnkiDefaultDeck(
@@ -165,10 +168,10 @@ pub enum StorageResult {
     StatisticsLoaded(Box<crate::statistics::StatisticsBuckets>),
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
-    StatisticsTimeframeLoaded(crate::statistics::StatisticsTimeframe),
-    #[serde(skip)]
-    #[cfg_attr(feature = "facet_typegen", facet(skip))]
-    StatisticsTimeframeSaved(crate::statistics::StatisticsTimeframe),
+    StatisticsPreferences(
+        #[cfg_attr(feature = "facet_typegen", facet(opaque))]
+        crate::statistics::StatisticsPreferences,
+    ),
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
     VocabularyLoaded(crate::vocabulary::VocabularyPage),

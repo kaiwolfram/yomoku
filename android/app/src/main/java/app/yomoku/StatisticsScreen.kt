@@ -7,8 +7,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -16,6 +18,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -102,13 +105,20 @@ internal fun StatisticsScreen(
                 Text(stringResource(R.string.statistics_range, startLabel, endLabel))
             }
             items(StatisticsChart.entries, key = { it.name }) { chart ->
-                val dataset = remember(data, chart) { StatisticsDataset(data, chart) }
+                val hiddenStatuses =
+                    if (chart == StatisticsChart.STATUSES) state.hiddenStatuses else emptyList()
+                val dataset =
+                    remember(data, chart, hiddenStatuses) {
+                        StatisticsDataset(data, chart, hiddenStatuses)
+                    }
                 OutlinedCard(modifier = Modifier.testTag("statistics_card_${chart.name}")) {
                     Column(
                         Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        StatisticsPlot(dataset, chart, startLabel, endLabel)
+                        StatisticsPlot(dataset, chart, startLabel, endLabel) { status ->
+                            dispatch(Event.ToggleStatisticsStatus(status))
+                        }
                     }
                 }
             }
@@ -122,6 +132,7 @@ private fun StatisticsPlot(
     chart: StatisticsChart,
     startLabel: String,
     endLabel: String,
+    onToggleStatus: (VocabularyStatus) -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
     val colors =
@@ -142,50 +153,58 @@ private fun StatisticsPlot(
     val drawOrder =
         if (chart == StatisticsChart.STATUSES) {
             // Paint higher counts and earlier statuses last so they stay visible at overlaps.
-            labels.indices.sortedWith(compareBy<Int> { latestCounts[it] }.thenByDescending { it })
-        } else labels.indices
+            dataset.visibleLines.sortedWith(
+                compareBy<Int> { latestCounts[it] }.thenByDescending { it }
+            )
+        } else dataset.visibleLines
     val description =
         title +
             ": " +
-            labels
-                .mapIndexed { index, label ->
-                    "$label ${dataset.points.first().values[index]} → ${latestCounts[index]}"
+            dataset.visibleLines
+                .map { index ->
+                    "${labels[index]} ${dataset.points.first().values[index]} → ${latestCounts[index]}"
                 }
                 .joinToString(", ")
     val axis = MaterialTheme.colorScheme.outline
+    val plotModifier =
+        Modifier.fillMaxWidth().height(160.dp).testTag("statistics_chart_${chart.name}")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(dataset.maximum.toString(), style = MaterialTheme.typography.labelSmall)
-        Canvas(
-            Modifier.fillMaxWidth()
-                .height(160.dp)
-                .testTag("statistics_chart_${chart.name}")
-                .semantics { contentDescription = description }
-        ) {
-            val inset = 4.dp.toPx()
-            val width = (size.width - 2 * inset).coerceAtLeast(0f)
-            val height = (size.height - 2 * inset).coerceAtLeast(0f)
-            drawLine(axis, Offset(inset, inset), Offset(inset, inset + height))
-            drawLine(axis, Offset(inset, inset + height), Offset(inset + width, inset + height))
-            drawOrder.forEach { line ->
-                val path = Path()
-                var previousY = inset + dataset.y(dataset.points.first().values[line]) * height
-                path.moveTo(inset, previousY)
-                dataset.points.drop(1).forEach { point ->
-                    val x = inset + dataset.x(point) * width
-                    val y = inset + dataset.y(point.values[line]) * height
-                    path.lineTo(x, previousY)
-                    path.lineTo(x, y)
-                    previousY = y
-                }
-                drawPath(
-                    path,
-                    colors[line],
-                    style = Stroke(width = 3.dp.toPx()),
+        Text(dataset.maximum?.toString().orEmpty(), style = MaterialTheme.typography.labelSmall)
+        if (drawOrder.isEmpty()) {
+            Box(plotModifier, contentAlignment = Alignment.Center) {
+                Text(
+                    stringResource(R.string.statistics_select_status),
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
+        } else {
+            Canvas(plotModifier.semantics { contentDescription = description }) {
+                val inset = 4.dp.toPx()
+                val width = (size.width - 2 * inset).coerceAtLeast(0f)
+                val height = (size.height - 2 * inset).coerceAtLeast(0f)
+                drawLine(axis, Offset(inset, inset), Offset(inset, inset + height))
+                drawLine(axis, Offset(inset, inset + height), Offset(inset + width, inset + height))
+                drawOrder.forEach { line ->
+                    val path = Path()
+                    var previousY = inset + dataset.y(dataset.points.first().values[line]) * height
+                    path.moveTo(inset, previousY)
+                    dataset.points.drop(1).forEach { point ->
+                        val x = inset + dataset.x(point) * width
+                        val y = inset + dataset.y(point.values[line]) * height
+                        path.lineTo(x, previousY)
+                        path.lineTo(x, y)
+                        previousY = y
+                    }
+                    drawPath(
+                        path,
+                        colors[line],
+                        style = Stroke(width = 3.dp.toPx()),
+                    )
+                }
+            }
         }
-        Text(dataset.minimum.toString(), style = MaterialTheme.typography.labelSmall)
+        Text(dataset.minimum?.toString().orEmpty(), style = MaterialTheme.typography.labelSmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(startLabel, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
             Text(
@@ -195,29 +214,48 @@ private fun StatisticsPlot(
                 style = MaterialTheme.typography.labelSmall,
             )
         }
-        labels.forEachIndexed { index, label ->
-            val count = latestCounts[index]
-            val legend =
-                if (chart == StatisticsChart.STATUSES) {
-                    val percent =
-                        if (latestTotal == 0.0) 0.0 else count.toDouble() / latestTotal * 100
-                    stringResource(
-                        R.string.statistics_status_legend,
-                        label,
-                        count.toString(),
-                        percent,
-                    )
-                } else "$label: $count"
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Canvas(Modifier.size(24.dp, 16.dp)) {
-                    drawLine(
-                        colors[index],
-                        Offset(0f, size.height / 2),
-                        Offset(size.width, size.height / 2),
-                        strokeWidth = 3.dp.toPx(),
-                    )
+        Column {
+            labels.forEachIndexed { index, label ->
+                val count = latestCounts[index]
+                val status =
+                    if (chart == StatisticsChart.STATUSES) VocabularyStatus.entries[index] else null
+                val visible = index in dataset.visibleLines
+                val legend =
+                    if (status != null) {
+                        val percent =
+                            if (latestTotal == 0.0) 0.0 else count.toDouble() / latestTotal * 100
+                        stringResource(
+                            R.string.statistics_status_legend,
+                            label,
+                            count.toString(),
+                            percent,
+                        )
+                    } else "$label: $count"
+                val rowModifier =
+                    if (status == null) Modifier
+                    else
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("statistics_status_${status.name}")
+                            .toggleable(value = visible, role = Role.Checkbox) {
+                                onToggleStatus(status)
+                            }
+                Row(
+                    rowModifier,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (status != null) Checkbox(checked = visible, onCheckedChange = null)
+                    Canvas(Modifier.size(24.dp, 16.dp)) {
+                        drawLine(
+                            if (visible) colors[index] else axis,
+                            Offset(0f, size.height / 2),
+                            Offset(size.width, size.height / 2),
+                            strokeWidth = 3.dp.toPx(),
+                        )
+                    }
+                    Text(legend, style = MaterialTheme.typography.bodyMedium)
                 }
-                Text(legend, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

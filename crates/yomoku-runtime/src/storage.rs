@@ -459,13 +459,13 @@ fn execute(
             .map(StorageResult::Loaded)
             .ok_or(DocumentError::NotFound),
 
-        StorageOperation::LoadStatisticsTimeframe => storage
-            .statistics_timeframe()
-            .map(StorageResult::StatisticsTimeframeLoaded)
+        StorageOperation::LoadStatisticsPreferences => storage
+            .statistics_preferences()
+            .map(StorageResult::StatisticsPreferences)
             .map_err(map_error),
-        StorageOperation::SaveStatisticsTimeframe(timeframe) => storage
-            .save_statistics_timeframe(timeframe)
-            .map(StorageResult::StatisticsTimeframeSaved)
+        StorageOperation::SaveStatisticsPreferences(update) => storage
+            .save_statistics_preferences(update)
+            .map(StorageResult::StatisticsPreferences)
             .map_err(map_error),
         StorageOperation::LoadAnkiSettings => storage
             .anki_default_deck()

@@ -395,7 +395,13 @@ private fun YomokuPreview() {
                         rows = emptyList(),
                         loading = false,
                     ),
-                statistics = StatisticsState(StatisticsTimeframe.ALLTIME, loading = false),
+                statistics =
+                    StatisticsState(
+                        StatisticsTimeframe.ALLTIME,
+                        loading = false,
+                        hiddenStatuses = emptyList(),
+                        savingPreferences = false,
+                    ),
                 destination = Destination.LIBRARY,
                 settingsOpen = false,
                 documents = emptyList(),

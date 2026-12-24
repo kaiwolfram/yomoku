@@ -1,9 +1,12 @@
 package app.yomoku
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.yomoku.shared.*
+import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -164,5 +167,55 @@ class StatisticsProductionTest {
         assertEquals(86_400_000L, reentered.endExclusiveUnixMs - 1 - reentered.startUnixMs)
         assertTrue(reentered.endExclusiveUnixMs > fromSettings.endExclusiveUnixMs)
         assertEquals(completed, totals())
+    }
+
+    @Test
+    fun closeWaitsForTheLatestVisibilityChoiceToReachDisk() {
+        val directory =
+            Files.createTempDirectory(isolated.activity.cacheDir.toPath(), "statistics-").toFile()
+        val path = File(directory, "statistics.sqlite3").absolutePath
+        val dictionary = sudachiDictionaryProvider(isolated.activity.application)
+        var session: CoreSession? = null
+        try {
+            lateinit var active: CoreSession
+            compose.runOnUiThread { active = CoreSession(path, dictionary) }
+            session = active
+            compose.waitUntil(30_000) { !active.view.backupStorageBusy }
+            compose.runOnUiThread {
+                active.dispatch(Event.SelectDestination(Destination.STATISTICS))
+                active.dispatch(Event.LoadStatistics(System.currentTimeMillis()))
+            }
+            compose.waitUntil(30_000) { active.view.statistics.data != null }
+
+            SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READWRITE).use { database ->
+                database.beginTransactionNonExclusive()
+                try {
+                    compose.runOnUiThread {
+                        active.dispatch(Event.ToggleStatisticsStatus(VocabularyStatus.KNOWN))
+                        active.dispatch(Event.ToggleStatisticsStatus(VocabularyStatus.IGNORED))
+                        assertTrue(active.view.statistics.savingPreferences)
+                        active.close()
+                        assertFalse(active.isClosed)
+                    }
+                } finally {
+                    database.endTransaction()
+                }
+            }
+            compose.waitUntil(30_000) { active.isClosed }
+
+            lateinit var reopened: CoreSession
+            compose.runOnUiThread { reopened = CoreSession(path, dictionary) }
+            session = reopened
+            compose.waitUntil(30_000) {
+                reopened.view.statistics.hiddenStatuses ==
+                    listOf(VocabularyStatus.KNOWN, VocabularyStatus.IGNORED)
+            }
+        } finally {
+            session?.let { active ->
+                compose.runOnUiThread { active.close() }
+                compose.waitUntil(30_000) { active.isClosed }
+            }
+            directory.deleteRecursively()
+        }
     }
 }

@@ -105,10 +105,10 @@ pub struct Model {
     bookmark_write: Option<dictionary_lookup::BookmarkWrite>,
     statistics: crate::statistics::StatisticsState,
     statistics_request_sequence: u64,
-    statistics_preference_request: Option<(u64, Option<crate::statistics::StatisticsTimeframe>)>,
+    statistics_preference_request: Option<(u64, crate::statistics::StatisticsPreferenceUpdate)>,
     statistics_preference_sequence: u64,
     statistics_preference_loaded: bool,
-    statistics_preference_dirty: bool,
+    statistics_preference_dirty: crate::statistics::StatisticsPreferenceUpdate,
     statistics_preference_error: Option<DocumentError>,
     destination: Destination,
     settings_open: bool,
@@ -154,6 +154,7 @@ pub enum Event {
         timeframe: crate::statistics::StatisticsTimeframe,
         as_of_unix_ms: i64,
     },
+    ToggleStatisticsStatus(crate::vocabulary::VocabularyStatus),
     /// Retry the exact failed query, retaining its original as-of instant.
     RetryStatistics,
     /// Lazy first page for the retained literal query; failures require Retry.
@@ -263,7 +264,7 @@ pub enum Event {
     },
     /// Read local preferences at startup or in Settings; never queries the provider.
     LoadAnkiSettings,
-    LoadStatisticsTimeframe,
+    LoadStatisticsPreferences,
     /// Save a positive signed-64 deck preference, or explicitly clear it.
     SetAnkiDefaultDeck(Option<i64>),
     /// Read back authoritative local settings after failure or a lost response.
@@ -390,7 +391,7 @@ pub enum Event {
     AbandonAnkiLive,
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
-    StatisticsTimeframeFinished(u64, StorageResult),
+    StatisticsPreferencesFinished(u64, StorageResult),
     #[serde(skip)]
     #[cfg_attr(feature = "facet_typegen", facet(skip))]
     DictionaryLookupFinished(crate::anki::AnkiSelection, StorageResult),
@@ -980,8 +981,7 @@ impl App for Yomoku {
                     // never through this uncaptured callback envelope.
                     StorageResult::Effective(_)
                     | StorageResult::StatisticsLoaded(_)
-                    | StorageResult::StatisticsTimeframeLoaded(_)
-                    | StorageResult::StatisticsTimeframeSaved(_)
+                    | StorageResult::StatisticsPreferences(_)
                     | StorageResult::VocabularyWordLoaded(_)
                     | StorageResult::DictionaryLoaded(_)
                     | StorageResult::DictionaryPartStatusChanged { .. }
@@ -1153,9 +1153,10 @@ impl App for Yomoku {
             | Event::RetryVocabularyWordStatus
             | Event::CancelVocabularyWordStatus
             | Event::LoadStatistics { .. }
-            | Event::LoadStatisticsTimeframe
-            | Event::StatisticsTimeframeFinished(..)
+            | Event::LoadStatisticsPreferences
+            | Event::StatisticsPreferencesFinished(..)
             | Event::SetStatisticsTimeframe { .. }
+            | Event::ToggleStatisticsStatus(_)
             | Event::RetryStatistics
             | Event::StatisticsFinished(..)
             | Event::OpenFeedback
@@ -1201,6 +1202,8 @@ impl App for Yomoku {
             statistics: {
                 let mut state = model.statistics.clone();
                 state.error = state.error.or(model.statistics_preference_error);
+                state.saving_preferences = model.statistics_preference_request.is_some()
+                    && !model.statistics_preference_dirty.is_empty();
                 state
             },
             destination: model.destination,

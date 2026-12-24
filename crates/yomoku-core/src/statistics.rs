@@ -35,6 +35,34 @@ pub struct StatisticsState {
     pub loading: bool,
     pub error: Option<crate::storage::DocumentError>,
     pub data: Option<StatisticsBuckets>,
+    pub hidden_statuses: Vec<VocabularyStatus>,
+    pub saving_preferences: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StatisticsPreferences {
+    pub timeframe: StatisticsTimeframe,
+    pub hidden_statuses: Vec<VocabularyStatus>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StatisticsPreferenceUpdate {
+    pub timeframe: Option<StatisticsTimeframe>,
+    pub hidden_statuses: Option<Vec<VocabularyStatus>>,
+}
+
+impl StatisticsPreferenceUpdate {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.timeframe.is_none() && self.hidden_statuses.is_none()
+    }
+
+    pub(crate) fn matches(&self, saved: &StatisticsPreferences) -> bool {
+        self.timeframe.is_none_or(|value| value == saved.timeframe)
+            && self
+                .hidden_statuses
+                .as_ref()
+                .is_none_or(|value| *value == saved.hidden_statuses)
+    }
 }
 
 /// One validated v1 registration or actual status transition. Storage validates

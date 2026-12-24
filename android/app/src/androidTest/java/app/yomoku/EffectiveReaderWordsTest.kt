@@ -90,7 +90,13 @@ class EffectiveReaderWordsTest {
                     rows = emptyList(),
                     loading = false,
                 ),
-            statistics = StatisticsState(StatisticsTimeframe.LASTWEEK, loading = false),
+            statistics =
+                StatisticsState(
+                    StatisticsTimeframe.LASTWEEK,
+                    loading = false,
+                    hiddenStatuses = emptyList(),
+                    savingPreferences = false,
+                ),
             destination = Destination.LIBRARY,
             settingsOpen = false,
             documents = emptyList(),

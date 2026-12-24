@@ -112,10 +112,21 @@ fn statistics_fifo_returns_exact_all_timeframes_and_persists_choice_without_load
         if frame == Timeframe::LastMonth {
             assert_eq!(result.opening.reading.japanese_occurrences, 6);
         }
-        assert_eq!(observer.statistics_timeframe().unwrap(), frame);
+        assert_eq!(observer.statistics_preferences().unwrap().timeframe, frame);
         assert!(trace.try_recv().is_err());
     }
     let retained = router.view().statistics.data.unwrap();
+    let query = router.view().statistics.query;
+    let filtered = dispatch(
+        &router,
+        Event::ToggleStatisticsStatus(VocabularyStatus::Known),
+    );
+    assert_eq!(filtered.statistics.query, query);
+    assert_eq!(filtered.statistics.data.as_ref(), Some(&retained));
+    assert_eq!(
+        filtered.statistics.hidden_statuses,
+        [VocabularyStatus::Known]
+    );
     // Document deletion retains history. A newly created router/reopened worker
     // projects the exact same values without loading content or dictionaries.
     observer.delete_document(id).unwrap();
@@ -125,8 +136,12 @@ fn statistics_fifo_returns_exact_all_timeframes_and_persists_choice_without_load
         ..
     } = Factory::new(false, None);
     let (reopened, reopened_lifecycle) = import_router(database.path(), loader).unwrap();
-    dispatch(&reopened, Event::LoadStatisticsTimeframe);
+    dispatch(&reopened, Event::LoadStatisticsPreferences);
     assert_eq!(reopened.view().statistics.timeframe, Timeframe::AllTime);
+    assert_eq!(
+        reopened.view().statistics.hidden_statuses,
+        [VocabularyStatus::Known]
+    );
     reopened.update(Event::SelectDestination(Destination::Statistics), |_| {});
     assert_eq!(read(&reopened, Timeframe::AllTime), retained);
     let cat = observer
@@ -140,6 +155,10 @@ fn statistics_fifo_returns_exact_all_timeframes_and_persists_choice_without_load
     router.update(Event::SelectDestination(Destination::Statistics), |_| {});
     assert!(router.view().statistics.data.is_none());
     let refreshed = read(&router, Timeframe::AllTime);
+    assert_eq!(
+        router.view().statistics.hidden_statuses,
+        [VocabularyStatus::Known]
+    );
     assert_eq!(refreshed.buckets.last().unwrap().values.statuses.known, 2);
     assert!(trace.try_recv().is_err() && reopened_trace.try_recv().is_err());
     drop((router, lifecycle, reopened, reopened_lifecycle));

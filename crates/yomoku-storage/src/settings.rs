@@ -1,6 +1,10 @@
 use rusqlite::{OptionalExtension, TransactionBehavior};
 use yomoku_core::pagination::PageLength;
+use yomoku_core::statistics::{
+    StatisticsPreferenceUpdate, StatisticsPreferences, StatisticsTimeframe,
+};
 use yomoku_core::typography::{ReaderFontSize, ReaderLineSpacing, ReaderTypography};
+use yomoku_core::vocabulary::VocabularyStatus;
 
 use crate::{Storage, StorageError};
 
@@ -86,56 +90,86 @@ pub(crate) fn read_page_length(
 }
 
 impl Storage {
-    pub fn statistics_timeframe(
-        &self,
-    ) -> Result<yomoku_core::statistics::StatisticsTimeframe, StorageError> {
-        read_statistics_timeframe(&self.connection)
+    pub fn statistics_preferences(&self) -> Result<StatisticsPreferences, StorageError> {
+        read_statistics_preferences(&self.connection)
     }
 
-    pub fn save_statistics_timeframe(
+    pub fn save_statistics_preferences(
         &mut self,
-        timeframe: yomoku_core::statistics::StatisticsTimeframe,
-    ) -> Result<yomoku_core::statistics::StatisticsTimeframe, StorageError> {
-        use yomoku_core::statistics::StatisticsTimeframe::*;
+        update: StatisticsPreferenceUpdate,
+    ) -> Result<StatisticsPreferences, StorageError> {
+        use StatisticsTimeframe::*;
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        read_statistics_timeframe(&transaction)?;
-        let value = match timeframe {
+        read_statistics_preferences(&transaction)?;
+        let timeframe = update.timeframe.map(|timeframe| match timeframe {
             LastWeek => "last_week",
             LastMonth => "last_month",
             LastQuarter => "last_quarter",
             LastYear => "last_year",
             AllTime => "all_time",
             Today => "today",
-        };
+        });
+        let hidden_status_mask = update.hidden_statuses.map(|statuses| {
+            statuses
+                .into_iter()
+                .map(status_bit)
+                .fold(0, |mask, bit| mask | bit)
+        });
         transaction.execute(
-            "UPDATE statistics_settings SET timeframe = ?1 WHERE id = 1",
-            [value],
+            "UPDATE statistics_settings
+             SET timeframe = COALESCE(?1, timeframe),
+                 hidden_status_mask = COALESCE(?2, hidden_status_mask)
+             WHERE id = 1",
+            (timeframe, hidden_status_mask),
         )?;
+        let preferences = read_statistics_preferences(&transaction)?;
         transaction.commit()?;
-        Ok(timeframe)
+        Ok(preferences)
     }
 }
 
-fn read_statistics_timeframe(
+fn read_statistics_preferences(
     connection: &rusqlite::Connection,
-) -> Result<yomoku_core::statistics::StatisticsTimeframe, StorageError> {
-    use yomoku_core::statistics::StatisticsTimeframe::*;
-    let value: Option<String> = connection
+) -> Result<StatisticsPreferences, StorageError> {
+    use StatisticsTimeframe::*;
+    let value: Option<(String, i64)> = connection
         .query_row(
-            "SELECT timeframe FROM statistics_settings WHERE id = 1",
+            "SELECT timeframe, hidden_status_mask FROM statistics_settings WHERE id = 1",
             [],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    match value.as_deref() {
-        Some("last_week") => Ok(LastWeek),
-        Some("last_month") => Ok(LastMonth),
-        Some("last_quarter") => Ok(LastQuarter),
-        Some("last_year") => Ok(LastYear),
-        Some("all_time") => Ok(AllTime),
-        Some("today") => Ok(Today),
-        _ => Err(StorageError::InvalidSettings),
+    let (timeframe, mask) = value.ok_or(StorageError::InvalidSettings)?;
+    let timeframe = match timeframe.as_str() {
+        "last_week" => LastWeek,
+        "last_month" => LastMonth,
+        "last_quarter" => LastQuarter,
+        "last_year" => LastYear,
+        "all_time" => AllTime,
+        "today" => Today,
+        _ => return Err(StorageError::InvalidSettings),
+    };
+    if !(0..=31).contains(&mask) {
+        return Err(StorageError::InvalidSettings);
+    }
+    let hidden_statuses = VocabularyStatus::ALL
+        .into_iter()
+        .filter(|status| mask & status_bit(*status) != 0)
+        .collect();
+    Ok(StatisticsPreferences {
+        timeframe,
+        hidden_statuses,
+    })
+}
+
+fn status_bit(status: VocabularyStatus) -> i64 {
+    match status {
+        VocabularyStatus::New => 1,
+        VocabularyStatus::Learning => 2,
+        VocabularyStatus::Familiar => 4,
+        VocabularyStatus::Known => 8,
+        VocabularyStatus::Ignored => 16,
     }
 }

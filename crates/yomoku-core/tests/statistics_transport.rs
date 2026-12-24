@@ -25,8 +25,8 @@ fn resolve(core: &Core<Yomoku>, effects: &mut [Effect], result: StorageResult) -
             Effect::Storage(request)
                 if !matches!(
                     request.operation,
-                    StorageOperation::SaveStatisticsTimeframe(_)
-                        | StorageOperation::LoadStatisticsTimeframe
+                    StorageOperation::SaveStatisticsPreferences(_)
+                        | StorageOperation::LoadStatisticsPreferences
                 ) =>
             {
                 Some(request)
@@ -48,8 +48,8 @@ fn operation(effects: &[Effect]) -> Option<&StorageOperation> {
         Effect::Storage(request)
             if !matches!(
                 request.operation,
-                StorageOperation::SaveStatisticsTimeframe(_)
-                    | StorageOperation::LoadStatisticsTimeframe
+                StorageOperation::SaveStatisticsPreferences(_)
+                    | StorageOperation::LoadStatisticsPreferences
             ) =>
         {
             Some(&request.operation)

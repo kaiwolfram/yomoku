@@ -727,7 +727,13 @@ private fun vocabularyView() =
                 rows = emptyList(),
                 loading = false,
             ),
-        statistics = StatisticsState(StatisticsTimeframe.LASTWEEK, loading = false),
+        statistics =
+            StatisticsState(
+                StatisticsTimeframe.LASTWEEK,
+                loading = false,
+                hiddenStatuses = emptyList(),
+                savingPreferences = false,
+            ),
         destination = Destination.VOCABULARY,
         settingsOpen = false,
         documents = emptyList(),

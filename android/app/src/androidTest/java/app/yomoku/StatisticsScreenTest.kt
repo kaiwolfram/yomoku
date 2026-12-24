@@ -133,6 +133,8 @@ class StatisticsScreenTest {
                         StatisticsQuery(StatisticsTimeframe.TODAY, cutoff),
                         loading = false,
                         data = data,
+                        hiddenStatuses = emptyList(),
+                        savingPreferences = false,
                     )
             )
         render()
@@ -158,7 +160,13 @@ class StatisticsScreenTest {
             )
         frame.value =
             frame.value.copy(
-                statistics = StatisticsState(StatisticsTimeframe.ALLTIME, loading = true)
+                statistics =
+                    StatisticsState(
+                        StatisticsTimeframe.ALLTIME,
+                        loading = true,
+                        hiddenStatuses = emptyList(),
+                        savingPreferences = false,
+                    )
             )
         render()
         val header = compose.onNodeWithTag("statistics_header")
@@ -238,6 +246,8 @@ class StatisticsScreenTest {
                                 loading,
                                 error,
                                 data,
+                                hiddenStatuses = emptyList(),
+                                savingPreferences = false,
                             ),
                     )
             }
@@ -286,6 +296,8 @@ class StatisticsScreenTest {
                                 StatisticsQuery(timeframe, data.endExclusiveUnixMs - 1),
                                 false,
                                 data = data,
+                                hiddenStatuses = emptyList(),
+                                savingPreferences = false,
                             )
                     )
             }
@@ -362,6 +374,84 @@ class StatisticsScreenTest {
     }
 
     @Test
+    fun wordStatusLegendTogglesLinesRescalesAndCanRecoverFromAnEmptyChart() {
+        compose.setContent {
+            YomokuTheme {
+                StatisticsScreen(
+                    frame.value,
+                    "visibility-test",
+                    { event ->
+                        events.add(event)
+                        if (event is Event.ToggleStatisticsStatus) {
+                            val state = frame.value.statistics
+                            val hidden = state.hiddenStatuses.toMutableSet()
+                            if (!hidden.add(event.value)) hidden.remove(event.value)
+                            frame.value =
+                                frame.value.copy(
+                                    statistics = state.copy(hiddenStatuses = hidden.toList())
+                                )
+                        }
+                    },
+                )
+            }
+        }
+        val scroll = compose.onNodeWithTag("statistics_scroll")
+        val card = hasAnyAncestor(hasTestTag("statistics_card_STATUSES"))
+        val plot = hasTestTag("statistics_chart_STATUSES")
+
+        fun status(status: VocabularyStatus): SemanticsNodeInteraction {
+            val row = hasTestTag("statistics_status_${status.name}")
+            scroll.performScrollToNode(row)
+            return compose.onNode(row)
+        }
+
+        fun assertBound(value: String) {
+            val bound = hasText(value) and card
+            scroll.performScrollToNode(bound)
+            compose.onNode(bound).assertIsDisplayed()
+        }
+
+        assertBound("60")
+        assertBound("0")
+        status(VocabularyStatus.LEARNING)
+            .assertIsOn()
+            .performClick()
+            .assertIsOff()
+            .assertTextEquals("Learning: 0 (0.0%)")
+        status(VocabularyStatus.KNOWN)
+            .assertIsOn()
+            .performClick()
+            .assertIsOff()
+            .assertTextEquals("Known: 60 (40.0%)")
+        assertBound("50")
+        assertBound("10")
+        scroll.performScrollToNode(plot)
+        compose
+            .onNode(plot)
+            .assertContentDescriptionEquals(
+                "Word statuses: New 10 → 30, Familiar 30 → 20, Ignored 50 → 40"
+            )
+
+        for (visible in
+            listOf(VocabularyStatus.NEW, VocabularyStatus.FAMILIAR, VocabularyStatus.IGNORED)) {
+            status(visible).performClick().assertIsOff()
+        }
+        val empty = hasText("Select a status to show.")
+        scroll.performScrollToNode(empty)
+        compose.onNode(empty).assertIsDisplayed()
+        compose.onNode(hasText("50") and card).assertDoesNotExist()
+        compose.onNode(hasText("10") and card).assertDoesNotExist()
+        status(VocabularyStatus.NEW).assertIsOff().performClick().assertIsOn()
+        scroll.performScrollToNode(plot)
+        compose.onNode(plot).assertContentDescriptionEquals("Word statuses: New 10 → 30")
+        compose.onNode(empty).assertDoesNotExist()
+        assertBound("30")
+        assertBound("10")
+        assertEquals(1, events.count { it is Event.LoadStatistics })
+        assertEquals(6, events.count { it is Event.ToggleStatisticsStatus })
+    }
+
+    @Test
     fun wordStatusOverlapUsesLatestCountsAndStatusOrder() {
         val fixture = statisticsFixture()
         val sharedCounts = WordStatusCounts(30UL, 30UL, 30UL, 30UL, 30UL)
@@ -411,7 +501,13 @@ class StatisticsScreenTest {
         frame.value =
             frame.value.copy(
                 storageBusy = true,
-                statistics = StatisticsState(StatisticsTimeframe.LASTWEEK, loading = false),
+                statistics =
+                    StatisticsState(
+                        StatisticsTimeframe.LASTWEEK,
+                        loading = false,
+                        hiddenStatuses = emptyList(),
+                        savingPreferences = false,
+                    ),
             )
         render()
         compose.waitForIdle()
@@ -432,6 +528,8 @@ class StatisticsScreenTest {
                             StatisticsQuery(StatisticsTimeframe.LASTWEEK, requested.asOfUnixMs),
                             false,
                             DocumentError.UNAVAILABLE,
+                            hiddenStatuses = emptyList(),
+                            savingPreferences = false,
                         )
                 )
         }
@@ -515,6 +613,8 @@ private fun statisticsView(
                 StatisticsQuery(timeframe, data.endExclusiveUnixMs - 1),
                 false,
                 data = data,
+                hiddenStatuses = emptyList(),
+                savingPreferences = false,
             ),
         destination = Destination.STATISTICS,
         settingsOpen = false,
