@@ -96,8 +96,8 @@ android {
         applicationId = "app.yomoku"
         minSdk = 29
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.1.0-rc.3"
+        versionCode = 6
+        versionName = "1.1.0-rc.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
