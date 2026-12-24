@@ -65,7 +65,7 @@ projections contain canonical text, annotations and image metadata, separately
 from extracted image payloads. Lazy A/B analysis requests canonical
 chapter text directly rather than a whole-document snapshot.
 
-The core and storage retain page anchors for the open document and page length.
+The core and storage retain page anchors for the open document using the fixed 250-character target.
 Storage shares the active chapter's validated Mode C segmentation across page,
 word and completion operations, and loads its A/B snapshots on the first word
 lookup. Ordered spans bound token projection to the visible page or selected

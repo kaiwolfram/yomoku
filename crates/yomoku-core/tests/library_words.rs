@@ -105,7 +105,7 @@ fn library_words_refresh_on_return_new_import_and_library_reload() {
         finish(
             &core,
             &mut effects,
-            StorageResult::Listed(vec![], Default::default(), Default::default()),
+            StorageResult::Listed(vec![], Default::default()),
         );
         assert_eq!(core.view().library_word_distributions, None);
     }
@@ -148,7 +148,7 @@ fn library_words_failures_are_separate_and_retries_do_not_replace_other_work() {
         finish(
             &core,
             &mut refresh,
-            StorageResult::Listed(vec![], Default::default(), Default::default()),
+            StorageResult::Listed(vec![], Default::default()),
         );
         assert_eq!(core.view().library_word_distributions, None);
     }
@@ -185,11 +185,7 @@ fn library_reads_preserve_literal_rename_and_frozen_bulk_delete_prompts() {
         finish(
             &core,
             &mut effects,
-            StorageResult::Listed(
-                vec![document.clone()],
-                Default::default(),
-                Default::default(),
-            ),
+            StorageResult::Listed(vec![document.clone()], Default::default()),
         );
         core.process_event(Event::RequestDocumentRename(document.document_id));
         core.process_event(Event::EditDocumentTitle {

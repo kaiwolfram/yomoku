@@ -1,6 +1,6 @@
 use yomoku_core::{
     document::{ChapterId, ChapterText, SourceId, TextOffset},
-    pagination::{LogicalPages, PageLength, ReadingPosition},
+    pagination::{LogicalPages, ReadingPosition},
 };
 use yomoku_import::srt::{parse, EmptySrt, SrtDocument};
 
@@ -158,7 +158,7 @@ fn unicode_and_dialogue_whitespace_are_preserved_with_canonical_byte_ranges() {
 }
 
 #[test]
-fn cue_paragraphs_paginate_as_one_text_unit_for_every_preset() {
+fn cue_paragraphs_paginate_as_one_text_unit() {
     let source: String = (1..=300)
         .map(|index| {
             format!("{index}\n00:00:01,000 --> 00:00:02,000\n<i>字幕𠮷😀。</i>\n次の行。\n\n")
@@ -171,25 +171,23 @@ fn cue_paragraphs_paginate_as_one_text_unit_for_every_preset() {
         chapter_id: ChapterId::try_from(1).unwrap(),
         text: document.text.clone(),
     };
-    for length in PageLength::ALL {
-        let pages = LogicalPages::new(std::slice::from_ref(&chapter), length).unwrap();
-        assert_eq!(
-            pages
-                .pages()
-                .iter()
-                .map(|page| page.slice(&chapter).unwrap())
-                .collect::<String>(),
-            document.text
-        );
-        assert!(pages.pages().len() > 1);
-        for range in &document.cues {
-            let position = ReadingPosition {
-                source_id: chapter.source_id,
-                chapter_id: chapter.chapter_id,
-                offset: TextOffset::at(&chapter.text, range.start).unwrap(),
-            };
-            assert!(pages.page_at(position).is_ok());
-        }
+    let pages = LogicalPages::new(std::slice::from_ref(&chapter)).unwrap();
+    assert_eq!(
+        pages
+            .pages()
+            .iter()
+            .map(|page| page.slice(&chapter).unwrap())
+            .collect::<String>(),
+        document.text
+    );
+    assert!(pages.pages().len() > 1);
+    for range in &document.cues {
+        let position = ReadingPosition {
+            source_id: chapter.source_id,
+            chapter_id: chapter.chapter_id,
+            offset: TextOffset::at(&chapter.text, range.start).unwrap(),
+        };
+        assert!(pages.page_at(position).is_ok());
     }
 }
 

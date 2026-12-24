@@ -390,7 +390,6 @@ fn execute(
         }
         StorageOperation::List => Ok(StorageResult::Listed(
             storage.list_documents().map_err(map_error)?,
-            storage.page_length().map_err(map_error)?,
             storage.reader_typography().map_err(map_error)?,
         )),
 
@@ -478,10 +477,6 @@ fn execute(
         StorageOperation::SaveReaderTypography(typography) => storage
             .save_reader_typography(typography)
             .map(StorageResult::ReaderTypographySaved)
-            .map_err(map_error),
-        StorageOperation::SavePageLength(length) => storage
-            .save_page_length(length)
-            .map(StorageResult::PageLengthSaved)
             .map_err(map_error),
         StorageOperation::SaveReadingPosition {
             document_id,

@@ -19,7 +19,6 @@ use crate::{
     },
     epub::load_epub_metadata_in,
     reader_integrity::ReaderIntegrity,
-    settings::read_page_length,
     Storage, StorageError,
 };
 
@@ -81,7 +80,7 @@ impl Storage {
         Ok(chapter)
     }
 
-    /// Read all canonical chapters, exact position, preset and original per-chapter
+    /// Read all canonical chapters, exact position, typography and original per-chapter
     /// Mode C identities atomically. Never parses source bytes or loads Full.
     pub fn load_document_reader_snapshot(
         &mut self,
@@ -140,8 +139,7 @@ impl Storage {
             snapshot.document.chapters[0].source_id,
             revision,
         );
-        self.reader_integrity
-            .layout(&snapshot.document, snapshot.page_length, revision)?;
+        self.reader_integrity.layout(&snapshot.document, revision)?;
         transaction.commit()?;
         Ok(Some(snapshot))
     }
@@ -193,7 +191,6 @@ fn snapshot_in(
         typography: crate::settings::read_reader_typography(connection)?,
         word_marker: read_word_marker(connection, &document)?,
         document,
-        page_length: read_page_length(connection)?,
         analyses,
     })
 }

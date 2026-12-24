@@ -15,7 +15,6 @@ use yomoku_core::{
         EffectivePageIdentity, EffectivePageToken, EffectiveReaderPage, EffectiveReaderSelection,
         EffectiveReaderWordState, EffectiveWordDetails,
     },
-    pagination::PageLength,
     reader::ReaderPage,
     reader_images::{ReaderChapterImages, ReaderImageAsset, ReaderInlineImage},
 };
@@ -174,7 +173,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }],
     }];
     illustrated.validate()?;
-    let illustrated_page = ReaderPage::open_document(&illustrated, PageLength::default())?;
+    let illustrated_page = ReaderPage::open_document(&illustrated)?;
     // Standalone prerequisite schemas use the actual generated shell codec.
     // Maximum revisions/indices and literal unresolved metadata stay lossless.
     let effective_page = EffectiveReaderPage {

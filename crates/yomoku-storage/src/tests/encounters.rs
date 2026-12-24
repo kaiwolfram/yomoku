@@ -23,9 +23,7 @@ fn command(
         .load_document_reader_snapshot(document.document_id)
         .unwrap()
         .unwrap();
-    let page =
-        yomoku_core::reader::ReaderPage::open_document(&snapshot.document, snapshot.page_length)
-            .unwrap();
+    let page = yomoku_core::reader::ReaderPage::open_document(&snapshot.document).unwrap();
     let yomoku_core::reader::ReaderAnalysis::Available(analysis_id) = snapshot.analyses[0].analysis
     else {
         panic!("fixture analysis")
@@ -34,7 +32,6 @@ fn command(
         .prepare_fixture_completion(yomoku_core::completion::PageCompletionIntent {
             document_id: document.document_id,
             page: page.anchor,
-            page_length: snapshot.page_length,
             departing_position: page.position,
             completed_at_unix_ms: 500,
             analysis_id,
@@ -165,7 +162,7 @@ fn repetitions_exact_surfaces_all_statuses_and_metadata_commit_with_position() {
 }
 
 #[test]
-fn replay_after_reopen_reflow_and_reread_never_moves_progress() {
+fn replay_after_reopen_and_reread_never_moves_progress() {
     let database = TestDatabase::new();
     let mut storage = Storage::open(database.path()).unwrap();
     let imported = create_import(&mut storage, "猫 猫");
@@ -182,9 +179,6 @@ fn replay_after_reopen_reflow_and_reread_never_moves_progress() {
     let before = totals(&storage);
     drop(storage);
     let mut storage = Storage::open(database.path()).unwrap();
-    storage
-        .save_page_length(yomoku_core::pagination::PageLength::Characters500)
-        .unwrap();
     assert_eq!(
         storage.record_effective_page_completion(&first).unwrap(),
         AnalyzedCompletionOutcome::AlreadyRecorded
@@ -404,15 +398,10 @@ fn preparation_freezes_all_page_buckets_and_reserves_only_after_successful_valid
         .map(|value| value.map(crate::tests::as_paste))
         .unwrap();
 
-    let pages = LogicalPages::new(
-        std::slice::from_ref(&document.chapter),
-        storage.page_length().unwrap(),
-    )
-    .unwrap();
+    let pages = LogicalPages::new(std::slice::from_ref(&document.chapter)).unwrap();
     let intent = PageCompletionIntent {
         document_id: document.document_id,
         page: pages.pages()[0],
-        page_length: storage.page_length().unwrap(),
         departing_position: second,
         completed_at_unix_ms: 1234,
         analysis_id: imported.analysis_id,
@@ -425,10 +414,6 @@ fn preparation_freezes_all_page_buckets_and_reserves_only_after_successful_valid
         },
         PageCompletionIntent {
             departing_position: position(document, 0),
-            ..intent
-        },
-        PageCompletionIntent {
-            page_length: yomoku_core::pagination::PageLength::Characters500,
             ..intent
         },
     ] {

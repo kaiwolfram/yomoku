@@ -8,7 +8,6 @@ use yomoku_core::{
         EffectiveReaderChapter, EffectiveReaderTokenKey, EffectiveReaderTokenSnapshot,
     },
     effective_session::{EffectiveReaderSelection, EffectiveReaderSession},
-    pagination::PageLength,
     reader::{ReaderAnalysis, ReaderPage, ReaderTokenKey},
     vocabulary::Surface,
 };
@@ -60,8 +59,7 @@ fn main() {
             chapter: chapter.clone(),
             reading_position: None,
         };
-        let page =
-            ReaderPage::open_document(&(document.clone().into()), PageLength::default()).unwrap();
+        let page = ReaderPage::open_document(&(document.clone().into())).unwrap();
         let key = EffectiveReaderTokenKey {
             document_id: document.document_id,
             page: page.anchor,

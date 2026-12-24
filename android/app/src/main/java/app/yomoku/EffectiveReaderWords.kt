@@ -65,8 +65,8 @@ private fun EffectiveReaderWordContent(
             view.effectiveReaderStatus?.pending != true &&
             view.dictionaryPartStatus == null &&
             view.bookmarkWrite == null
-    var requested by remember(base, page.position, view.pageLength) { mutableStateOf(false) }
-    LaunchedEffect(base, page.position, view.pageLength, snapshot, canRead, view.documentError) {
+    var requested by remember(base, page.position) { mutableStateOf(false) }
+    LaunchedEffect(base, page.position, snapshot, canRead, view.documentError) {
         if (snapshot != null) requested = true
         else if (base != null && !requested && canRead && view.documentError == null) {
             requested = true

@@ -1,6 +1,6 @@
 use yomoku_core::{
     document::{ChapterId, ChapterText, SourceId, TextOffset},
-    pagination::{LogicalPages, PageLength, ReadingPosition},
+    pagination::{LogicalPages, ReadingPosition},
 };
 use yomoku_import::txt::{parse, TextEncoding, TxtDocument, TxtError};
 
@@ -178,33 +178,31 @@ fn canonicalization_precedes_pagination_and_never_infers_chapters() {
         chapter_id: ChapterId::try_from(1).unwrap(),
         text: document.text.clone(),
     }];
-    for length in PageLength::ALL {
-        let pages = LogicalPages::new(&chapters, length).unwrap();
-        let slices: Vec<_> = pages
-            .pages()
-            .iter()
-            .map(|page| page.slice(&chapters[0]).unwrap())
-            .collect();
-        assert_eq!(slices.concat(), document.text);
-        for page in pages.pages() {
-            let offset = page.range.start;
-            let position = ReadingPosition {
-                source_id: chapters[0].source_id,
-                chapter_id: chapters[0].chapter_id,
-                offset,
-            };
-            assert!(pages.page_at(position).is_ok());
-            assert_eq!(
-                TextOffset::from_utf16(&document.text, offset.to_utf16(&document.text).unwrap())
-                    .unwrap(),
-                offset
-            );
-        }
-        assert!(pages
-            .pages()
-            .iter()
-            .all(|page| page.chapter_id == chapters[0].chapter_id));
+    let pages = LogicalPages::new(&chapters).unwrap();
+    let slices: Vec<_> = pages
+        .pages()
+        .iter()
+        .map(|page| page.slice(&chapters[0]).unwrap())
+        .collect();
+    assert_eq!(slices.concat(), document.text);
+    for page in pages.pages() {
+        let offset = page.range.start;
+        let position = ReadingPosition {
+            source_id: chapters[0].source_id,
+            chapter_id: chapters[0].chapter_id,
+            offset,
+        };
+        assert!(pages.page_at(position).is_ok());
+        assert_eq!(
+            TextOffset::from_utf16(&document.text, offset.to_utf16(&document.text).unwrap())
+                .unwrap(),
+            offset
+        );
     }
+    assert!(pages
+        .pages()
+        .iter()
+        .all(|page| page.chapter_id == chapters[0].chapter_id));
 }
 
 #[test]

@@ -164,7 +164,7 @@ pub struct EffectiveReaderSession {
 pub struct EffectiveRevisionExhausted;
 
 impl EffectiveReaderSession {
-    /// Movement, reflow, exit and refresh invalidate immediately,
+    /// Movement, exit and refresh invalidate immediately,
     /// before any asynchronous read/write. Even an identical later result gets
     /// a fresh revision. Counter exhaustion fails closed rather than wrapping.
     pub fn begin_load(

@@ -77,7 +77,7 @@ Completion preparation stores only a pending SHA-256 fingerprint of the accepted
 command. Commit clears it atomically with occurrences, New-to-Known transitions,
 history, next position and permanent finish state. Reusing the committed receipt
 avoids duplicating per-page occurrence data and supports retries after deletion.
-Deliberate rereads reserve fresh IDs and count again. Previous and reflow save
+Deliberate rereads reserve fresh IDs and count again. Previous saves
 position without completion. Reading durations are not collected or persisted.
 
 Document deletion is individual and confirmed. It removes live content/progress

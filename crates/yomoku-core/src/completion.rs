@@ -6,7 +6,7 @@ use crate::{
     document::{
         AnalysisId, CompletionCommandId, DocumentId, InvalidTextValue, ReaderDocument, TextAnchor,
     },
-    pagination::{PageLayout, PageLength, ReadingPosition},
+    pagination::{PageLayout, ReadingPosition},
 };
 
 /// Freeze this payload once per forward action, including its timestamp, and
@@ -17,7 +17,6 @@ pub struct PageCompletion {
     pub command_id: CompletionCommandId,
     pub document_id: DocumentId,
     pub page: TextAnchor,
-    pub page_length: PageLength,
     pub departing_position: ReadingPosition,
     pub completed_at_unix_ms: i64,
 }
@@ -28,7 +27,6 @@ pub struct PageCompletion {
 pub struct PageCompletionIntent {
     pub document_id: DocumentId,
     pub page: TextAnchor,
-    pub page_length: PageLength,
     pub departing_position: ReadingPosition,
     pub completed_at_unix_ms: i64,
     pub analysis_id: AnalysisId,
@@ -49,7 +47,7 @@ impl PageCompletion {
         self,
         document: &ReaderDocument,
     ) -> Result<ReadingPosition, InvalidTextValue> {
-        let pages = PageLayout::new(&document.chapters, self.page_length)?;
+        let pages = PageLayout::new(&document.chapters)?;
         let current = document.current_position()?;
         self.next_position_with_layout(
             document.document_id,
@@ -66,10 +64,7 @@ impl PageCompletion {
         chapter: &crate::document::ChapterText,
         pages: &PageLayout,
     ) -> Result<ReadingPosition, InvalidTextValue> {
-        if self.document_id != document_id
-            || self.completed_at_unix_ms < 0
-            || pages.length() != self.page_length
-        {
+        if self.document_id != document_id || self.completed_at_unix_ms < 0 {
             return Err(InvalidTextValue);
         }
         if self.departing_position != current {

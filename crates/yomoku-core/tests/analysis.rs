@@ -42,7 +42,7 @@ fn analysis(chapter: &ChapterText) -> ChapterAnalysis {
 
 #[test]
 fn japanese_occurrences_belong_once_to_the_page_containing_their_start() {
-    use yomoku_core::pagination::{LogicalPages, PageLength};
+    use yomoku_core::pagination::LogicalPages;
 
     let source = chapter(&format!(
         "{}。\n{}。\n猫",
@@ -50,17 +50,15 @@ fn japanese_occurrences_belong_once_to_the_page_containing_their_start() {
         "犬".repeat(1000)
     ));
     // A synthetic whole-chapter token deliberately crosses every page boundary.
-    // Its original anchor must remain intact and count once for every preset.
+    // Its original anchor must remain intact and count once.
     let snapshot = analysis(&source);
-    for length in PageLength::ALL {
-        let pages = LogicalPages::new(std::slice::from_ref(&source), length).unwrap();
-        let occurrences = pages
-            .pages()
-            .iter()
-            .flat_map(|page| snapshot.japanese_tokens_on_page(&source, *page).unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(occurrences, vec![(0, &snapshot.tokens[0])]);
-    }
+    let pages = LogicalPages::new(std::slice::from_ref(&source)).unwrap();
+    let occurrences = pages
+        .pages()
+        .iter()
+        .flat_map(|page| snapshot.japanese_tokens_on_page(&source, *page).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(occurrences, vec![(0, &snapshot.tokens[0])]);
 
     let source = chapter("猫𠮷");
     let mut snapshot = analysis(&source);

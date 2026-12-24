@@ -8,7 +8,7 @@ use yomoku_core::{
     effective_reader::{
         EffectiveReaderChapter, EffectiveReaderTokenKey, EffectiveReaderWordDetails,
     },
-    pagination::{LogicalPages, PageLength},
+    pagination::LogicalPages,
     vocabulary::{Surface, VocabularyStatus},
 };
 
@@ -99,7 +99,7 @@ fn epub_selected_word_keeps_chapter_analysis_dictionary_live_status_and_lifetime
         .save_document_reading_position(id, position)
         .unwrap()
         .unwrap();
-    let page = ReaderPage::open_document(&document, PageLength::default()).unwrap();
+    let page = ReaderPage::open_document(&document).unwrap();
     let key = storage
         .load_effective_reader_tokens(id, page.anchor)
         .unwrap()
@@ -123,7 +123,6 @@ fn epub_selected_word_keeps_chapter_analysis_dictionary_live_status_and_lifetime
         .prepare_fixture_completion(PageCompletionIntent {
             document_id: id,
             page: page.anchor,
-            page_length: PageLength::default(),
             departing_position: position,
             completed_at_unix_ms: 100,
             analysis_id: imported.analysis_ids[1],
@@ -221,7 +220,6 @@ fn complete_at(
             analysis_id: imported.analysis_id,
             document_id: document.document_id,
             page: key(imported).page,
-            page_length: storage.page_length().unwrap(),
             departing_position: position(document, 0),
             completed_at_unix_ms: timestamp,
         })
@@ -410,7 +408,7 @@ fn document_deletion_preserves_counts_vocabulary_deletion_erases_them_without_lo
 }
 
 #[test]
-fn reflow_fragments_keep_full_unicode_surface_with_one_lifetime_count() {
+fn page_fragments_keep_full_unicode_surface_with_one_lifetime_count() {
     let database = TestDatabase::new();
     let index = dictionary();
     let dictionary = Dictionary::open(index.path()).unwrap();
@@ -421,14 +419,13 @@ fn reflow_fragments_keep_full_unicode_surface_with_one_lifetime_count() {
     );
     let chapter = &imported.document.chapter;
     // Complete each actual logical page: a crossing token belongs only to its start page.
-    let pages = LogicalPages::new(std::slice::from_ref(chapter), PageLength::default()).unwrap();
+    let pages = LogicalPages::new(std::slice::from_ref(chapter)).unwrap();
     for page in pages.pages() {
         let command = storage
             .prepare_fixture_completion(yomoku_core::completion::PageCompletionIntent {
                 analysis_id: imported.analysis_id,
                 document_id: imported.document.document_id,
                 page: *page,
-                page_length: PageLength::default(),
                 departing_position: position(
                     &imported.document,
                     i64::from(page.range.start) as usize,
@@ -443,35 +440,32 @@ fn reflow_fragments_keep_full_unicode_surface_with_one_lifetime_count() {
         .pragma_update(None, "query_only", true)
         .unwrap();
     let before = fs::read(database.path()).unwrap();
-    for preset in PageLength::ALL {
-        let pages = LogicalPages::new(std::slice::from_ref(chapter), preset).unwrap();
-        let mut fragments = String::new();
-        for page in pages.pages() {
-            let details = storage
-                .load_effective_reader_word(
-                    &dictionary,
-                    &EffectiveReaderTokenKey {
-                        page: *page,
-                        ..key(&imported)
-                    },
-                    0,
-                )
-                .unwrap()
-                .unwrap();
-            assert_eq!(details.token.surface, chapter.text);
-            assert_eq!(details.encountered, 1);
-            assert!(details.candidates.words.is_empty());
-            assert!(details.candidates.names.is_empty());
-            fragments.push_str(
-                details
-                    .token
-                    .display_range
-                    .slice(page.slice(chapter).unwrap())
-                    .unwrap(),
-            );
-        }
-        assert_eq!(fragments, chapter.text);
+    let mut fragments = String::new();
+    for page in pages.pages() {
+        let details = storage
+            .load_effective_reader_word(
+                &dictionary,
+                &EffectiveReaderTokenKey {
+                    page: *page,
+                    ..key(&imported)
+                },
+                0,
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(details.token.surface, chapter.text);
+        assert_eq!(details.encountered, 1);
+        assert!(details.candidates.words.is_empty());
+        assert!(details.candidates.names.is_empty());
+        fragments.push_str(
+            details
+                .token
+                .display_range
+                .slice(page.slice(chapter).unwrap())
+                .unwrap(),
+        );
     }
+    assert_eq!(fragments, chapter.text);
     assert_eq!(fs::read(database.path()).unwrap(), before);
 }
 

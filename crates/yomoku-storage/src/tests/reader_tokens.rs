@@ -1,6 +1,6 @@
 use yomoku_core::{
     document::{ChapterText, PasteText, TextAnchor, TextOffset, TextRange},
-    pagination::{LogicalPages, PageLength},
+    pagination::LogicalPages,
     reader::{ReaderAnalysis, ReaderVocabulary},
     vocabulary::{Surface, VocabularyStatus},
 };
@@ -130,7 +130,7 @@ fn deleted_or_never_registered_vocabulary_stays_absent_while_base_tokens_survive
 }
 
 #[test]
-fn page_fragments_reflow_with_full_token_identity_and_fresh_status() {
+fn page_fragments_keep_full_token_identity_and_fresh_status() {
     let database = TestDatabase::new();
     let mut storage = Storage::open(database.path()).unwrap();
     let imported = import(
@@ -149,44 +149,42 @@ fn page_fragments_reflow_with_full_token_identity_and_fresh_status() {
         .connection
         .pragma_update(None, "query_only", true)
         .unwrap();
-    for length in PageLength::ALL {
-        let pages = LogicalPages::new(std::slice::from_ref(&document.chapter), length).unwrap();
-        let mut visible = String::new();
-        for page in pages.pages() {
-            let result = storage
-                .load_effective_reader_tokens(document.document_id, *page)
-                .unwrap()
-                .unwrap();
-            assert_eq!(
-                result
-                    .segmentation
-                    .as_ref()
-                    .map(|s| s.original_analysis_id)
-                    .map_or(ReaderAnalysis::Missing, ReaderAnalysis::Available),
-                ReaderAnalysis::Available(imported.analysis_id)
-            );
-            assert_eq!(result.tokens.len(), 1);
-            let token = &result.tokens[0];
-            assert_eq!(
-                token.anchor,
-                anchor(&document.chapter, 0, document.chapter.text.len())
-            );
-            assert_eq!(
-                token.vocabulary,
-                Some(ReaderVocabulary {
-                    id: entry.id,
-                    status: VocabularyStatus::Learning
-                })
-            );
-            visible.push_str(
-                token
-                    .display_range
-                    .slice(page.slice(&document.chapter).unwrap())
-                    .unwrap(),
-            );
-        }
-        assert_eq!(visible, document.chapter.text);
+    let pages = LogicalPages::new(std::slice::from_ref(&document.chapter)).unwrap();
+    let mut visible = String::new();
+    for page in pages.pages() {
+        let result = storage
+            .load_effective_reader_tokens(document.document_id, *page)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            result
+                .segmentation
+                .as_ref()
+                .map(|s| s.original_analysis_id)
+                .map_or(ReaderAnalysis::Missing, ReaderAnalysis::Available),
+            ReaderAnalysis::Available(imported.analysis_id)
+        );
+        assert_eq!(result.tokens.len(), 1);
+        let token = &result.tokens[0];
+        assert_eq!(
+            token.anchor,
+            anchor(&document.chapter, 0, document.chapter.text.len())
+        );
+        assert_eq!(
+            token.vocabulary,
+            Some(ReaderVocabulary {
+                id: entry.id,
+                status: VocabularyStatus::Learning
+            })
+        );
+        visible.push_str(
+            token
+                .display_range
+                .slice(page.slice(&document.chapter).unwrap())
+                .unwrap(),
+        );
     }
+    assert_eq!(visible, document.chapter.text);
 }
 
 #[test]

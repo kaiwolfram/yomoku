@@ -199,7 +199,7 @@ class DictionaryPartsTest {
             core = CoreSession(":memory:", sudachiDictionaryProvider(instrumentation.targetContext))
         }
         try {
-            await { it.pageLength != null }
+            await { it.readerTypography != null }
             send(Event.CreatePaste("国家公務員。"))
             await { it.documents.size == 1 }
             send(Event.OpenReader(core.view.documents.single().documentId))

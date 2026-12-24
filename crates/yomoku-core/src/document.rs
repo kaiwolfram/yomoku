@@ -114,7 +114,7 @@ pub struct PastedDocument {
 }
 
 /// Complete canonical text in source order, including single-chapter documents.
-/// Chapter-local offsets retain their identity across page reflow and movement.
+/// Chapter-local offsets retain their identity when projecting pages and moving through a document.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 pub struct ReaderDocument {

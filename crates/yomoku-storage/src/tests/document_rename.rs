@@ -42,13 +42,12 @@ fn document_rename_preserves_all_content_provenance_history_time_statuses_and_du
     };
     let id = imported.document.document_id;
     let snapshot = storage.open_document_reader_snapshot(id).unwrap().unwrap();
-    let page = ReaderPage::open_document(&snapshot.document, snapshot.page_length).unwrap();
+    let page = ReaderPage::open_document(&snapshot.document).unwrap();
 
     let prepared = storage
         .prepare_fixture_completion(PageCompletionIntent {
             document_id: id,
             page: page.anchor,
-            page_length: snapshot.page_length,
             departing_position: page.position,
             completed_at_unix_ms: 500,
             analysis_id: imported.analysis_id,

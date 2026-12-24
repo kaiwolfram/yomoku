@@ -94,7 +94,7 @@ impl EffectiveReaderSession {
     }
 
     /// Freeze the accepted page identity and immediately retire shell callbacks.
-    /// The app checks its current position/preset and shared FIFO/lifecycle gates;
+    /// The app checks its current position and shared FIFO/lifecycle gates;
     /// storage revalidates the full rendered partition in its transaction.
     pub fn begin_completion(
         &mut self,
@@ -198,7 +198,6 @@ fn matches_preparation(
     prepared.key() == command.key()
         && completion.document_id == intent.document_id
         && completion.page == intent.page
-        && completion.page_length == intent.page_length
         && completion.departing_position == intent.departing_position
         && completion.completed_at_unix_ms == intent.completed_at_unix_ms
         && prepared.key().segmentation.original_analysis_id == intent.analysis_id

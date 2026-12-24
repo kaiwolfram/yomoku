@@ -5,7 +5,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -22,7 +21,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.yomoku.shared.ContentRoute
 import app.yomoku.shared.Destination
 import app.yomoku.shared.Event
-import app.yomoku.shared.PageLength
 import app.yomoku.shared.TextOffset
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -89,82 +87,42 @@ class PasteReaderTest {
         }
     }
 
-    // Exercise native Settings transitions directly where reader UI no longer exposes them.
-
     @Test
-    fun pageLengthSettingsReflowWithoutMovingTheExactSavedPosition() {
+    fun fixedPaginationKeepsTheExactSavedPositionAcrossRecreation() {
         awaitStorage()
-        val original = core().view.pageLength!!
-        try {
-            compose.runOnUiThread { core().dispatch(Event.OpenSettings) }
-            compose.onNodeWithTag("page_length_500").performScrollTo().performClick()
-            awaitStorage()
-            compose.onNodeWithTag("page_length_500").assertIsSelected()
-            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        val title = "Position ${System.nanoTime()}"
+        val paragraph = "${"𠮷".repeat(249)}。\n"
+        val text = "$title\n" + paragraph.repeat(10)
+        compose.runOnUiThread { core().dispatch(Event.CreatePaste(text)) }
+        awaitStorage()
+        val id = core().view.documents.single { it.title == title }.documentId
+        compose.onNodeWithTag("library_documents").performScrollToKey(id.value)
+        compose.onNodeWithTag("document_${id.value}").performScrollTo().performClick()
+        awaitStorage()
+        val position =
+            core()
+                .view
+                .reader!!
+                .position
+                .copy(
+                    offset =
+                        TextOffset(
+                            ("$title\n" + paragraph).toByteArray(Charsets.UTF_8).size.toLong() + 4
+                        )
+                )
+        compose.runOnUiThread { core().dispatch(Event.SaveReadingPosition(position)) }
+        awaitStorage()
+        val progress = core().view.documents.single { it.documentId == id }.progressPercent
+        assertEquals(2UL, core().view.reader!!.pageNumber)
+        assertReaderText(paragraph)
 
-            val title = "Reflow ${System.nanoTime()}"
-            val paragraph = "${"𠮷".repeat(249)}。\n"
-            val text = "$title\n" + paragraph.repeat(10)
-            compose.runOnUiThread { core().dispatch(Event.CreatePaste(text)) }
-            awaitStorage()
-            val id = core().view.documents.single { it.title == title }.documentId
-            compose.onNodeWithTag("library_documents").performScrollToKey(id.value)
-            compose.onNodeWithTag("document_${id.value}").performScrollTo().performClick()
-            awaitStorage()
-            val position =
-                core()
-                    .view
-                    .reader!!
-                    .position
-                    .copy(
-                        offset =
-                            TextOffset(
-                                ("$title\n" + paragraph).toByteArray(Charsets.UTF_8).size.toLong() +
-                                    4
-                            )
-                    )
-            compose.runOnUiThread { core().dispatch(Event.SaveReadingPosition(position)) }
-            awaitStorage()
-            val progress = core().view.documents.single { it.documentId == id }.progressPercent
-            assertEquals(1UL, core().view.reader!!.pageNumber)
-            compose.onNodeWithTag("page_counter").performScrollTo()
-            compose.runOnUiThread { core().dispatch(Event.OpenSettings) }
-            compose.onNodeWithTag("page_length_250").performScrollTo().performClick()
-            awaitStorage()
-            compose.onNodeWithTag("page_length_250").assertIsSelected()
-            compose.activityRule.scenario.recreate()
-            compose.onNodeWithTag("page_length_250").assertIsSelected()
-            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            assertEquals(position, core().view.reader!!.position)
-            assertEquals(2UL, core().view.reader!!.pageNumber)
-            compose.onNodeWithTag("reader_text").assertTextEquals(paragraph)
-            assertReaderAtTop()
-
-            compose.runOnUiThread { core().dispatch(Event.OpenSettings) }
-            compose.onNodeWithTag("page_length_1000").performScrollTo().performClick()
-            awaitStorage()
-            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            assertEquals(position, core().view.reader!!.position)
-            assertEquals(1UL, core().view.reader!!.pageNumber)
-            assertReaderText("$title\n" + paragraph.repeat(4))
-            assertReaderAtTop()
-            assertEquals(
-                progress,
-                core().view.documents.single { it.documentId == id }.progressPercent,
-            )
-            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            compose.onNodeWithTag("library_documents").performScrollToKey(id.value)
-            compose.onNodeWithTag("document_${id.value}").performScrollTo().performClick()
-            awaitStorage()
-            assertEquals(position, core().view.reader!!.position)
-            assertEquals(PageLength.CHARACTERS1000, core().view.pageLength)
-            assertReaderAtTop()
-        } finally {
-            compose.runOnUiThread { core().dispatch(Event.OpenSettings) }
-            compose.runOnUiThread { core().dispatch(Event.SetPageLength(original)) }
-            awaitStorage()
-            compose.runOnUiThread { core().dispatch(Event.CloseSettings) }
-        }
+        compose.activityRule.scenario.recreate()
+        awaitStorage()
+        assertEquals(position, core().view.reader!!.position)
+        assertEquals(2UL, core().view.reader!!.pageNumber)
+        assertReaderText(paragraph)
+        assertReaderAtTop()
+        assertEquals(progress, core().view.documents.single { it.documentId == id }.progressPercent)
     }
 
     @Test

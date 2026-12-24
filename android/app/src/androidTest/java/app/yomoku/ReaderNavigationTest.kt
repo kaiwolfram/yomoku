@@ -32,7 +32,6 @@ import app.yomoku.shared.CompletionCommandId
 import app.yomoku.shared.CompletionNotice
 import app.yomoku.shared.ContentRoute
 import app.yomoku.shared.Event
-import app.yomoku.shared.PageLength
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -64,11 +63,6 @@ class ReaderNavigationTest {
     }
 
     private fun openDocument(): Long {
-        awaitReady()
-        compose.runOnUiThread { core().dispatch(Event.OpenSettings) }
-        compose.runOnUiThread { core().dispatch(Event.SetPageLength(PageLength.CHARACTERS500)) }
-        awaitReady()
-        compose.runOnUiThread { core().dispatch(Event.CloseSettings) }
         awaitReady()
         val title = "Navigation ${System.nanoTime()}"
         compose.runOnUiThread {

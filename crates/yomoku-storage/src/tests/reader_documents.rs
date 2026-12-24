@@ -1,7 +1,7 @@
 use yomoku_core::{
     completion::{AnalyzedCompletionOutcome, PageCompletionIntent},
     document::{DocumentId, PasteText, ReaderDocument, TextAnchor, TextOffset, TextRange},
-    pagination::{LogicalPages, PageLength, ReadingPosition},
+    pagination::{LogicalPages, ReadingPosition},
     reader::{DocumentReaderSnapshot, ReaderAnalysis, ReaderPage},
     reader_formatting::ReaderTextStyle,
     vocabulary::{Surface, VocabularyStatus},
@@ -63,9 +63,7 @@ fn word_markers_replace_across_pages_and_follow_live_books() {
         .unwrap()
         .unwrap();
     assert_eq!(
-        ReaderPage::open_document(&second_page, original.page_length)
-            .unwrap()
-            .page_number,
+        ReaderPage::open_document(&second_page).unwrap().page_number,
         2
     );
     assert_eq!(
@@ -121,7 +119,7 @@ fn prepare(
     id: DocumentId,
 ) -> yomoku_core::effective_reader::EffectivePageCompletion {
     let snapshot = snapshot(storage, id);
-    let page = ReaderPage::open_document(&snapshot.document, snapshot.page_length).unwrap();
+    let page = ReaderPage::open_document(&snapshot.document).unwrap();
     let ReaderAnalysis::Available(analysis_id) = snapshot
         .analyses
         .iter()
@@ -135,7 +133,6 @@ fn prepare(
         .prepare_fixture_completion(PageCompletionIntent {
             document_id: id,
             page: page.anchor,
-            page_length: snapshot.page_length,
             departing_position: page.position,
             completed_at_unix_ms: 100,
             analysis_id,
@@ -212,7 +209,6 @@ fn all_formats_have_complete_read_only_snapshots_with_original_analysis_ids() {
     let missing = storage
         .unanalyzed_fixture(&PasteText::new("旧本".into()).unwrap())
         .unwrap();
-    storage.save_page_length(PageLength::Characters750).unwrap();
     let before = fs::read(database.path()).unwrap();
     storage
         .connection
@@ -224,7 +220,6 @@ fn all_formats_have_complete_read_only_snapshots_with_original_analysis_ids() {
             snapshot.document,
             ReaderDocument::from(imported.document.clone())
         );
-        assert_eq!(snapshot.page_length, PageLength::Characters750);
         assert_eq!(snapshot.analyses.len(), 1);
         assert_eq!(
             snapshot.analyses[0].analysis,
@@ -257,7 +252,7 @@ fn all_formats_have_complete_read_only_snapshots_with_original_analysis_ids() {
             .unwrap();
         assert_eq!(span.range.slice(&first.text).unwrap(), expected);
     }
-    let page = ReaderPage::open_document(&snapshot.document, snapshot.page_length).unwrap();
+    let page = ReaderPage::open_document(&snapshot.document).unwrap();
     assert_eq!(page.formatting, styles.spans);
     let illustrations = &snapshot.document.images;
     assert_eq!(illustrations.len(), 1);
@@ -307,7 +302,7 @@ fn all_formats_have_complete_read_only_snapshots_with_original_analysis_ids() {
 }
 
 #[test]
-fn shared_image_references_survive_chapter_movement_reflow_and_reopen() {
+fn shared_image_references_survive_chapter_movement_and_reopen() {
     let database = TestDatabase::new();
     let mut storage = Storage::open(database.path()).unwrap();
     let imported = import(&mut storage, "<p>😀前<img src='../images/挿絵.png' alt='別の説明 𠮷'/>後</p><p><img src='../images/挿絵.png'/></p>");
@@ -334,168 +329,163 @@ fn shared_image_references_survive_chapter_movement_reflow_and_reopen() {
     assert_eq!(saved.formatting, document.formatting);
     drop(storage);
     let mut storage = Storage::open(database.path()).unwrap();
-    for length in PageLength::ALL {
-        storage.save_page_length(length).unwrap();
-        let before = fs::read(database.path()).unwrap();
-        storage
-            .connection
-            .pragma_update(None, "query_only", true)
-            .unwrap();
-        let loaded = snapshot(&mut storage, id);
-        assert_eq!(loaded.document, saved);
-        let page = ReaderPage::open_document(&loaded.document, loaded.page_length).unwrap();
-        assert_eq!(page.position, exact);
-        assert_eq!(page.images, second.images);
-        for image in &page.images {
-            assert_eq!(image.range.slice(&page.text).unwrap(), "\u{fffc}");
-        }
-        assert_eq!(fs::read(database.path()).unwrap(), before);
-        storage
-            .connection
-            .pragma_update(None, "query_only", false)
-            .unwrap();
+
+    let before = fs::read(database.path()).unwrap();
+    storage
+        .connection
+        .pragma_update(None, "query_only", true)
+        .unwrap();
+    let loaded = snapshot(&mut storage, id);
+    assert_eq!(loaded.document, saved);
+    let page = ReaderPage::open_document(&loaded.document).unwrap();
+    assert_eq!(page.position, exact);
+    assert_eq!(page.images, second.images);
+    for image in &page.images {
+        assert_eq!(image.range.slice(&page.text).unwrap(), "\u{fffc}");
     }
+    assert_eq!(fs::read(database.path()).unwrap(), before);
+    storage
+        .connection
+        .pragma_update(None, "query_only", false)
+        .unwrap();
     let reopened = storage.open_document_reader_snapshot(id).unwrap().unwrap();
     assert_eq!(reopened.document, saved);
     assert_eq!(counts(&storage), before_counts);
 }
 
 #[test]
-fn all_presets_complete_chapters_in_order_with_exact_tokens_progress_and_finish() {
-    for length in PageLength::ALL {
-        let database = TestDatabase::new();
-        let mut storage = Storage::open(database.path()).unwrap();
-        let imported = import(
-            &mut storage,
-            &format!("<p>{}</p><p>𠮷 か&#x3099; 犬</p>", "猫 犬 。 ".repeat(850)),
+fn completion_advances_chapters_in_order_with_exact_tokens_progress_and_finish() {
+    let database = TestDatabase::new();
+    let mut storage = Storage::open(database.path()).unwrap();
+    let imported = import(
+        &mut storage,
+        &format!("<p>{}</p><p>𠮷 か&#x3099; 犬</p>", "猫 犬 。 ".repeat(850)),
+    );
+    let id = imported.document.document_id;
+    let document = snapshot(&mut storage, id).document;
+    let dog = storage
+        .vocabulary_entry(&Surface::new("犬").unwrap())
+        .unwrap()
+        .unwrap();
+    storage
+        .set_vocabulary_status(dog.id, VocabularyStatus::Learning, 11)
+        .unwrap();
+    let pages = LogicalPages::new(&document.chapters)
+        .unwrap()
+        .pages()
+        .to_vec();
+    let mut occurrences = 0;
+    let mut known = 0;
+    let mut final_command = None;
+    for (index, anchor) in pages.iter().enumerate() {
+        let before = snapshot(&mut storage, id);
+        let page = ReaderPage::open_document(&before.document).unwrap();
+        assert_eq!(page.anchor, *anchor);
+        assert_eq!(page.page_number, index as u64 + 1);
+        set_position(&mut storage, &before.document, page.position);
+        let tokens = storage
+            .load_effective_reader_tokens(id, *anchor)
+            .unwrap()
+            .unwrap();
+        let chapter_index = document
+            .chapters
+            .iter()
+            .position(|chapter| chapter.chapter_id == anchor.chapter_id)
+            .unwrap();
+        assert_eq!(
+            tokens
+                .segmentation
+                .as_ref()
+                .map(|s| s.original_analysis_id)
+                .map_or(ReaderAnalysis::Missing, ReaderAnalysis::Available),
+            ReaderAnalysis::Available(imported.analysis_ids[chapter_index])
         );
-        let id = imported.document.document_id;
-        storage.save_page_length(length).unwrap();
-        let document = snapshot(&mut storage, id).document;
-        let dog = storage
+        occurrences += tokens
+            .tokens
+            .iter()
+            .filter(|token| token.anchor.range.start >= anchor.range.start)
+            .count() as i64;
+        let command = prepare(&mut storage, id);
+
+        let outcome = record(&mut storage, &command);
+        let AnalyzedCompletionOutcome::Recorded { newly_known } = outcome else {
+            panic!("expected new completion")
+        };
+        known += newly_known;
+        let after = snapshot(&mut storage, id);
+        let last_page = index == pages.len() - 1;
+        assert_eq!(after.document.finished_at_least_once, last_page);
+        assert_eq!(
+            storage.list_documents().unwrap()[0],
+            after.document.library_summary().unwrap()
+        );
+
+        assert_eq!(
+            record(&mut storage, &command),
+            AnalyzedCompletionOutcome::AlreadyRecorded
+        );
+        assert_eq!(snapshot(&mut storage, id), after);
+        final_command = Some(command);
+    }
+    assert!(known > 0);
+    assert_eq!(
+        storage
             .vocabulary_entry(&Surface::new("犬").unwrap())
             .unwrap()
-            .unwrap();
-        storage
-            .set_vocabulary_status(dog.id, VocabularyStatus::Learning, 11)
-            .unwrap();
-        let pages = LogicalPages::new(&document.chapters, length)
             .unwrap()
-            .pages()
-            .to_vec();
-        let mut occurrences = 0;
-        let mut known = 0;
-        let mut final_command = None;
-        for (index, anchor) in pages.iter().enumerate() {
-            let before = snapshot(&mut storage, id);
-            let page = ReaderPage::open_document(&before.document, length).unwrap();
-            assert_eq!(page.anchor, *anchor);
-            assert_eq!(page.page_number, index as u64 + 1);
-            set_position(&mut storage, &before.document, page.position);
-            let tokens = storage
-                .load_effective_reader_tokens(id, *anchor)
-                .unwrap()
-                .unwrap();
-            let chapter_index = document
-                .chapters
-                .iter()
-                .position(|chapter| chapter.chapter_id == anchor.chapter_id)
-                .unwrap();
-            assert_eq!(
-                tokens
-                    .segmentation
-                    .as_ref()
-                    .map(|s| s.original_analysis_id)
-                    .map_or(ReaderAnalysis::Missing, ReaderAnalysis::Available),
-                ReaderAnalysis::Available(imported.analysis_ids[chapter_index])
-            );
-            occurrences += tokens
-                .tokens
-                .iter()
-                .filter(|token| token.anchor.range.start >= anchor.range.start)
-                .count() as i64;
-            let command = prepare(&mut storage, id);
+            .status,
+        VocabularyStatus::Learning
+    );
+    assert_eq!(counts(&storage)[2], occurrences);
 
-            let outcome = record(&mut storage, &command);
-            let AnalyzedCompletionOutcome::Recorded { newly_known } = outcome else {
-                panic!("expected new completion")
-            };
-            known += newly_known;
-            let after = snapshot(&mut storage, id);
-            let last_page = index == pages.len() - 1;
-            assert_eq!(after.document.finished_at_least_once, last_page);
-            assert_eq!(
-                storage.list_documents().unwrap()[0],
-                after.document.library_summary().unwrap()
-            );
-
-            assert_eq!(
-                record(&mut storage, &command),
-                AnalyzedCompletionOutcome::AlreadyRecorded
-            );
-            assert_eq!(snapshot(&mut storage, id), after);
-            final_command = Some(command);
-        }
-        assert!(known > 0);
-        assert_eq!(
-            storage
-                .vocabulary_entry(&Surface::new("犬").unwrap())
-                .unwrap()
-                .unwrap()
-                .status,
-            VocabularyStatus::Learning
-        );
-        assert_eq!(counts(&storage)[2], occurrences);
-
-        let completed = snapshot(&mut storage, id);
-        assert_eq!(
-            completed
-                .document
-                .library_summary()
-                .unwrap()
-                .progress_percent,
-            100
-        );
-        let before = counts(&storage);
-        storage
-            .save_document_reading_position(id, position(&document, 0, 0))
-            .unwrap();
-        assert_eq!(counts(&storage), before);
-        assert!(storage.list_documents().unwrap()[0].is_read);
-        assert_eq!(storage.list_documents().unwrap()[0].progress_percent, 0);
-        let reread = prepare(&mut storage, id);
-        assert_eq!(
-            record(&mut storage, &reread),
-            AnalyzedCompletionOutcome::Recorded { newly_known: 0 }
-        );
-        assert!(counts(&storage)[2] > occurrences);
-        drop(storage);
-        let mut storage = Storage::open(database.path()).unwrap();
-        let reopened = storage.open_document_reader_snapshot(id).unwrap().unwrap();
-        assert_eq!(
-            reopened.document.reading_position,
-            Some(position(&document, 0, 0))
-        );
-        assert!(reopened.document.finished_at_least_once);
-        assert_eq!(
-            record(&mut storage, final_command.as_ref().unwrap()),
-            AnalyzedCompletionOutcome::AlreadyRecorded
-        );
-        assert_eq!(snapshot(&mut storage, id), reopened);
-        storage
-            .connection
-            .execute("DELETE FROM documents WHERE id = ?1", [i64::from(id)])
-            .unwrap();
-        assert_eq!(
-            record(&mut storage, final_command.as_ref().unwrap()),
-            AnalyzedCompletionOutcome::AlreadyRecorded
-        );
-        assert!(storage.load_document_reader_snapshot(id).unwrap().is_none());
-    }
+    let completed = snapshot(&mut storage, id);
+    assert_eq!(
+        completed
+            .document
+            .library_summary()
+            .unwrap()
+            .progress_percent,
+        100
+    );
+    let before = counts(&storage);
+    storage
+        .save_document_reading_position(id, position(&document, 0, 0))
+        .unwrap();
+    assert_eq!(counts(&storage), before);
+    assert!(storage.list_documents().unwrap()[0].is_read);
+    assert_eq!(storage.list_documents().unwrap()[0].progress_percent, 0);
+    let reread = prepare(&mut storage, id);
+    assert_eq!(
+        record(&mut storage, &reread),
+        AnalyzedCompletionOutcome::Recorded { newly_known: 0 }
+    );
+    assert!(counts(&storage)[2] > occurrences);
+    drop(storage);
+    let mut storage = Storage::open(database.path()).unwrap();
+    let reopened = storage.open_document_reader_snapshot(id).unwrap().unwrap();
+    assert_eq!(
+        reopened.document.reading_position,
+        Some(position(&document, 0, 0))
+    );
+    assert!(reopened.document.finished_at_least_once);
+    assert_eq!(
+        record(&mut storage, final_command.as_ref().unwrap()),
+        AnalyzedCompletionOutcome::AlreadyRecorded
+    );
+    assert_eq!(snapshot(&mut storage, id), reopened);
+    storage
+        .connection
+        .execute("DELETE FROM documents WHERE id = ?1", [i64::from(id)])
+        .unwrap();
+    assert_eq!(
+        record(&mut storage, final_command.as_ref().unwrap()),
+        AnalyzedCompletionOutcome::AlreadyRecorded
+    );
+    assert!(storage.load_document_reader_snapshot(id).unwrap().is_none());
 }
 
 #[test]
-fn reflow_keeps_chapter_position_and_completion_advances_only_the_departing_chapter() {
+fn completion_at_chapter_eof_advances_to_the_next_chapter() {
     let database = TestDatabase::new();
     let mut storage = Storage::open(database.path()).unwrap();
     let imported = import(&mut storage, "<p>猫 犬 𠮷</p>");
@@ -505,13 +495,11 @@ fn reflow_keeps_chapter_position_and_completion_advances_only_the_departing_chap
     let second_start = position(&document, 1, 0);
     set_position(&mut storage, &document, first_eof);
     set_position(&mut storage, &document, second_start);
-    for length in PageLength::ALL {
-        storage.save_page_length(length).unwrap();
-        assert_eq!(
-            snapshot(&mut storage, id).document.reading_position,
-            Some(second_start)
-        );
-    }
+
+    assert_eq!(
+        snapshot(&mut storage, id).document.reading_position,
+        Some(second_start)
+    );
     storage
         .save_document_reading_position(id, first_eof)
         .unwrap();
@@ -550,7 +538,7 @@ fn foreign_chapters_scalar_splits_wrong_analysis_and_missing_analysis_fail_witho
     ] {
         assert!(storage.save_document_reading_position(id, bad).is_err());
     }
-    let foreign = ReaderPage::open_document(&other, PageLength::default()).unwrap();
+    let foreign = ReaderPage::open_document(&other).unwrap();
     assert!(storage
         .load_effective_reader_tokens(id, foreign.anchor)
         .is_err());
@@ -561,7 +549,6 @@ fn foreign_chapters_scalar_splits_wrong_analysis_and_missing_analysis_fail_witho
                 analysis_id: wrong,
                 document_id: id,
                 page: command.completion().page,
-                page_length: command.completion().page_length,
                 departing_position: command.completion().departing_position,
                 completed_at_unix_ms: 100
             }),
@@ -584,9 +571,7 @@ fn foreign_chapters_scalar_splits_wrong_analysis_and_missing_analysis_fail_witho
         ReaderAnalysis::Available(a.analysis_ids[0])
     );
     assert_eq!(missing.analyses[1].analysis, ReaderAnalysis::Missing);
-    let second =
-        ReaderPage::at_document(&document, position(&document, 1, 0), PageLength::default())
-            .unwrap();
+    let second = ReaderPage::at_document(&document, position(&document, 1, 0)).unwrap();
     let tokens = storage
         .load_effective_reader_tokens(id, second.anchor)
         .unwrap()
@@ -607,7 +592,6 @@ fn foreign_chapters_scalar_splits_wrong_analysis_and_missing_analysis_fail_witho
             document_id: id,
             page: second.anchor,
             departing_position: second.position,
-            page_length: before.page_length,
             completed_at_unix_ms: 100,
             analysis_id: command.key().segmentation.original_analysis_id,
         })
@@ -859,9 +843,7 @@ fn image_only_final_chapter_completes_with_zero_new_words() {
         snapshot(&mut storage, id).document.reading_position,
         Some(position(&document, 1, 0))
     );
-    let page =
-        ReaderPage::open_document(&snapshot(&mut storage, id).document, PageLength::default())
-            .unwrap();
+    let page = ReaderPage::open_document(&snapshot(&mut storage, id).document).unwrap();
     assert!(storage
         .load_effective_reader_tokens(id, page.anchor)
         .unwrap()

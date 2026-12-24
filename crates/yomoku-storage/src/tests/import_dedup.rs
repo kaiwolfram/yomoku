@@ -324,15 +324,13 @@ fn deleting_document_removes_identity_and_reimport_starts_fresh_preserving_histo
     let known = storage
         .set_vocabulary_status(entry.id, VocabularyStatus::Known, 20)
         .unwrap();
-    let page_length = storage.page_length().unwrap();
     let completion = storage
         .prepare_fixture_completion(yomoku_core::completion::PageCompletionIntent {
             analysis_id: imported.analysis_id,
             document_id: doc.document_id,
-            page: LogicalPages::new(std::slice::from_ref(&doc.chapter), page_length)
+            page: LogicalPages::new(std::slice::from_ref(&doc.chapter))
                 .unwrap()
                 .pages()[0],
-            page_length,
             departing_position: ReadingPosition {
                 source_id: doc.chapter.source_id,
                 chapter_id: doc.chapter.chapter_id,

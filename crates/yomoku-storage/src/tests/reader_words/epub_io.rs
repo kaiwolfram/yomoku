@@ -45,7 +45,6 @@ fn page_key(storage: &mut Storage, imported: &AnalyzedEpub) -> EffectiveReaderTo
             chapter_id: chapter.chapter_id,
             offset: TextOffset::START,
         },
-        snapshot.page_length,
     )
     .unwrap();
     storage
@@ -159,7 +158,6 @@ fn status_position_completion_retry_and_finished_reopen_do_not_revalidate_unchan
             PageCompletionIntent {
                 document_id: key.document_id,
                 page: key.page,
-                page_length: PageLength::default(),
                 departing_position: position,
                 completed_at_unix_ms: 100,
                 analysis_id: key.segmentation.original_analysis_id,

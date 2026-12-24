@@ -163,7 +163,7 @@ fn corrupt_position_is_rejected_without_repair_and_document_deletion_removes_onl
 #[test]
 fn skipping_logical_pages_persists_without_completion_history_status_or_finished_changes() {
     use yomoku_core::{
-        pagination::{LogicalPages, PageLength},
+        pagination::LogicalPages,
         vocabulary::{Surface, VocabularyStatus},
     };
     let database = TestDatabase::new();
@@ -180,11 +180,7 @@ fn skipping_logical_pages_persists_without_completion_history_status_or_finished
         .set_vocabulary_status(entry.id, VocabularyStatus::Learning, 20)
         .unwrap();
     let entry = storage.vocabulary_entry(&surface).unwrap().unwrap();
-    let pages = LogicalPages::new(
-        std::slice::from_ref(&document.chapter),
-        PageLength::default(),
-    )
-    .unwrap();
+    let pages = LogicalPages::new(std::slice::from_ref(&document.chapter)).unwrap();
     for page in &pages.pages()[1..] {
         let target = ReadingPosition {
             source_id: page.source_id,

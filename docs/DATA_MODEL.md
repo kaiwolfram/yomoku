@@ -91,14 +91,16 @@ timestamp and analysis provenance against the receipt. A replay preserves later
 manual read changes and also works after content deletion. A deliberate reread
 uses a new command ID and counts again. Statistics and Vocabulary query
 committed history directly.
-Previous/reflow preserve exact position without recording completion. No reading
+Previous updates the reading position without recording completion. No reading
 durations or pending-time state are persisted.
 
 ## Settings
 
-The singleton reader settings default to 250 characters, 16 sp font, 150% line
-spacing. The supported page lengths are 250, 500, 750 and 1,000 characters.
-Saved preferences survive reopening. Page length is independent of typography.
+The singleton reader settings default to 16 sp font and 150% line spacing.
+Saved typography preferences survive reopening. Logical pagination uses a fixed
+250-character target. The legacy page-length preference column is retained for
+backup compatibility. New completion receipts record 250 and historical
+receipts retain their original page length.
 Library read recency uses a persisted monotonic sequence.
 
 The entire Anki database state is:

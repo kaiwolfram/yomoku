@@ -407,7 +407,7 @@ class EffectiveReaderWordsTest {
     }
 
     @Test
-    fun typographyAndPageLengthChangesRetainTheMarker() {
+    fun typographyChangesRetainTheMarker() {
         show()
         tap(1)
         click("word_status_NEW")
@@ -417,10 +417,6 @@ class EffectiveReaderWordsTest {
                     readerTypography =
                         ReaderTypography(ReaderFontSize.SP24, ReaderLineSpacing.PERCENT200)
                 )
-        }
-        assertMarker(1)
-        compose.runOnUiThread {
-            frame.value = frame.value.copy(pageLength = PageLength.CHARACTERS750)
         }
         assertMarker(1)
     }
@@ -902,9 +898,8 @@ class EffectiveReaderWordsTest {
     }
 
     @Test
-    fun samePagePositionAndPresetChangesReloadTokensWithoutReplayingFailedReads() {
-        val ready = frame.value.copy(pageLength = PageLength.CHARACTERS500)
-        frame.value = ready
+    fun samePagePositionChangesReloadTokensWithoutReplayingFailedReads() {
+        val ready = frame.value
         show()
         compose.waitForIdle()
         assertTrue(events.isEmpty())
@@ -933,11 +928,5 @@ class EffectiveReaderWordsTest {
         compose.runOnUiThread { frame.value = frame.value.copy(documentError = null) }
         compose.waitForIdle()
         assertEquals(listOf(load), events)
-        // Reflow can retain the same page anchor and exact position.
-        compose.runOnUiThread {
-            frame.value = frame.value.copy(pageLength = PageLength.CHARACTERS250)
-        }
-        compose.waitForIdle()
-        assertEquals(listOf(load, load), events)
     }
 }

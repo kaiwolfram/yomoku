@@ -14,12 +14,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.yomoku.shared.Destination
 import app.yomoku.shared.Event
-import app.yomoku.shared.PageLength
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
@@ -69,39 +67,6 @@ class NavigationTest {
             compose.onNode(hasText(title) and hasClickAction()).performClick().assertIsSelected()
             compose.onNodeWithTag("screen_title").assertTextEquals(title)
             compose.onNodeWithTag("navigation_settings").assertIsNotSelected()
-        }
-    }
-
-    @Test
-    fun settingsExposesFourPageLengthsAndRetainsSelection() {
-        val core = ViewModelProvider(compose.activity)[CoreSessionOwner::class.java].session
-        compose.waitUntil(30_000) { !core.view.storageBusy && core.view.pageLength != null }
-        val original = core.view.pageLength!!
-        try {
-            compose.onNodeWithTag("navigation_settings").performClick()
-            compose.onNodeWithContentDescription("Back").assertDoesNotExist()
-            for (size in listOf(250, 500, 750, 1000)) {
-                compose.onNodeWithTag("page_length_$size").performScrollTo().assertExists()
-            }
-            compose.onNodeWithTag("page_length_1500").assertDoesNotExist()
-            val (pageLength, size) =
-                if (original == PageLength.CHARACTERS1000) PageLength.CHARACTERS750 to 750
-                else PageLength.CHARACTERS1000 to 1000
-            compose.onNodeWithTag("page_length_$size").performScrollTo().performClick()
-            compose.waitUntil(30_000) {
-                !core.view.storageBusy && core.view.pageLength == pageLength
-            }
-            compose.activityRule.scenario.recreate()
-            assertEquals(pageLength, core.view.pageLength)
-            compose.onNode(hasText("Library") and hasClickAction()).performClick()
-            compose.onNodeWithTag("screen_title").assertTextEquals("Library")
-        } finally {
-            compose.runOnUiThread {
-                core.dispatch(Event.OpenSettings)
-                core.dispatch(Event.SetPageLength(original))
-            }
-            compose.waitUntil(30_000) { !core.view.storageBusy }
-            compose.runOnUiThread { core.dispatch(Event.CloseSettings) }
         }
     }
 

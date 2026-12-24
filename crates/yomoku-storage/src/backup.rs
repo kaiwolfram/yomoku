@@ -69,9 +69,6 @@ fn validated_snapshot(path: &Path) -> Result<Storage, BackupError> {
     let mut storage =
         Storage::with_reader_integrity(connection).map_err(|_| BackupError::Unavailable)?;
     storage
-        .page_length()
-        .map_err(|_| BackupError::InvalidBackup)?;
-    storage
         .reader_typography()
         .map_err(|_| BackupError::InvalidBackup)?;
     storage

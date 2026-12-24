@@ -458,8 +458,6 @@ class ReaderWordsTest {
             compose.runOnUiThread { core().dispatch(Event.OpenSettings) }
             compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
             compose.waitUntil(30_000) { !core().view.storageBusy }
-            compose.runOnUiThread { core().dispatch(Event.SetPageLength(PageLength.CHARACTERS250)) }
-            compose.waitUntil(30_000) { !core().view.storageBusy }
             compose.runOnUiThread { core().dispatch(Event.CloseSettings) }
             awaitWords()
             assertNull(core().view.effectiveReaderWord?.selection)

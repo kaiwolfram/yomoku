@@ -38,7 +38,6 @@ fn loaded() -> Core<Yomoku> {
                 })
                 .collect(),
             Default::default(),
-            Default::default(),
         ),
     );
     core

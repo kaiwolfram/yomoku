@@ -3,7 +3,7 @@ use yomoku_core::{
     completion::{AnalyzedCompletionOutcome, PageCompletion, PageCompletionIntent},
     document::PasteText,
     effective_reader::EffectiveReaderChapter,
-    pagination::{PageLayout, PageLength},
+    pagination::PageLayout,
     reader::ReaderPage,
 };
 
@@ -42,10 +42,10 @@ fn warm_forward_turn_loads_one_document_without_building_layout_or_decoding_anal
             value.document.document_id
         };
         let snapshot = storage.open_document_reader_snapshot(id).unwrap().unwrap();
-        let layout = PageLayout::new(&snapshot.document.chapters, snapshot.page_length).unwrap();
+        let layout = PageLayout::new(&snapshot.document.chapters).unwrap();
         let mut document = snapshot.document;
         for turn in 0..3 {
-            let page = ReaderPage::open_document(&document, snapshot.page_length).unwrap();
+            let page = ReaderPage::open_document(&document).unwrap();
             let key = storage
                 .load_effective_reader_tokens(id, page.anchor)
                 .unwrap()
@@ -60,7 +60,6 @@ fn warm_forward_turn_loads_one_document_without_building_layout_or_decoding_anal
                     PageCompletionIntent {
                         document_id: id,
                         page: page.anchor,
-                        page_length: snapshot.page_length,
                         departing_position: page.position,
                         completed_at_unix_ms: 2 + turn,
                         analysis_id: key.segmentation.original_analysis_id,
@@ -87,32 +86,6 @@ fn warm_forward_turn_loads_one_document_without_building_layout_or_decoding_anal
             eprintln!("{format} turn {turn}: layouts={layouts}, documents={documents}, chapter_reads={chapters}, analyses={analyses}");
             assert_eq!((layouts, documents, chapters, analyses), (0, 1, 0, 0));
         }
-
-        // Reflow preserves exact offsets. The next reservation builds the new layout once.
-        storage.save_page_length(PageLength::Characters500).unwrap();
-        let reflowed = ReaderPage::open_document(&document, PageLength::Characters500).unwrap();
-        assert_eq!(Some(reflowed.position), document.reading_position);
-        let key = storage
-            .load_effective_reader_tokens(id, reflowed.anchor)
-            .unwrap()
-            .unwrap()
-            .key()
-            .unwrap();
-        reader_work::LAYOUTS.set(0);
-        storage
-            .prepare_effective_page_completion(
-                PageCompletionIntent {
-                    document_id: id,
-                    page: reflowed.anchor,
-                    page_length: PageLength::Characters500,
-                    departing_position: reflowed.position,
-                    completed_at_unix_ms: 100,
-                    analysis_id: key.segmentation.original_analysis_id,
-                },
-                &key,
-            )
-            .unwrap();
-        assert_eq!(reader_work::LAYOUTS.get(), 1);
     }
 }
 
@@ -139,7 +112,7 @@ fn pending_command_and_committed_receipt_reject_mismatched_fields() {
                 .unwrap();
         }
         let before = fs::read(database.path()).unwrap();
-        for field in 0..11 {
+        for field in 0..10 {
             let mut changed = receipt;
             match field {
                 0 => changed.command_id = i64::MAX.try_into().unwrap(),
@@ -151,7 +124,6 @@ fn pending_command_and_committed_receipt_reject_mismatched_fields() {
                 6 => changed.departing_position.source_id = i64::MAX.try_into().unwrap(),
                 7 => changed.departing_position.chapter_id = i64::MAX.try_into().unwrap(),
                 8 => changed.departing_position.offset = 3.try_into().unwrap(),
-                9 => changed.page_length = yomoku_core::pagination::PageLength::Characters500,
                 _ => changed.completed_at_unix_ms += 1,
             }
             // Invalid anchors fail at construction. Reject other field changes
@@ -283,7 +255,6 @@ fn bare_command_ids_cannot_complete_and_reservation_exhaustion_rolls_back() {
     let intent = yomoku_core::completion::PageCompletionIntent {
         document_id: frozen.completion().document_id,
         page: frozen.completion().page,
-        page_length: frozen.completion().page_length,
         departing_position: frozen.completion().departing_position,
         completed_at_unix_ms: 600,
         analysis_id: imported.analysis_id,

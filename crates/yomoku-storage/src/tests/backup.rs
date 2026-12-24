@@ -2,9 +2,10 @@ use rusqlite::{backup::StepResult, types::Value};
 use yomoku_core::{
     completion::PageCompletionIntent,
     document::{TextAnchor, TextOffset, TextRange},
-    pagination::{PageLength, ReadingPosition},
+    pagination::ReadingPosition,
     reader::{ReaderAnalysis, ReaderPage},
     statistics::{StatisticsPreferenceUpdate, StatisticsPreferences, StatisticsTimeframe},
+    typography::{ReaderFontSize, ReaderLineSpacing, ReaderTypography},
     vocabulary::VocabularyStatus,
 };
 
@@ -36,7 +37,7 @@ fn compact_wal_snapshot_restores_every_table_and_id_sequence() {
         .unwrap();
     let EpubImportOutcome::Created(book) = storage
         .import_analyzed_epub(
-            &epub_fixture::book(true, "<p>猫 犬</p>"),
+            &epub_fixture::book(true, &format!("<p>{}</p><p>猫 犬</p>", "字".repeat(250))),
             "test.epub",
             10,
             fixture,
@@ -48,30 +49,22 @@ fn compact_wal_snapshot_restores_every_table_and_id_sequence() {
     let id = book.document.document_id;
     let opened = storage.open_document_reader_snapshot(id).unwrap().unwrap();
     let chapter = &opened.document.chapters[1];
-    let start = TextOffset::at(&chapter.text, "猫".len()).unwrap();
-    storage
-        .save_document_reading_position(
-            id,
-            ReadingPosition {
-                source_id: chapter.source_id,
-                chapter_id: chapter.chapter_id,
-                offset: start,
-            },
-        )
-        .unwrap();
-    storage
-        .save_reader_word_marker(
-            id,
-            TextAnchor {
-                source_id: chapter.source_id,
-                chapter_id: chapter.chapter_id,
-                range: TextRange {
-                    start: TextOffset::START,
-                    end: start,
-                },
-            },
-        )
-        .unwrap();
+    let cat = chapter.text.find('猫').unwrap();
+    let exact = ReadingPosition {
+        source_id: chapter.source_id,
+        chapter_id: chapter.chapter_id,
+        offset: TextOffset::at(&chapter.text, cat + "猫".len()).unwrap(),
+    };
+    let marker = TextAnchor {
+        source_id: chapter.source_id,
+        chapter_id: chapter.chapter_id,
+        range: TextRange {
+            start: TextOffset::at(&chapter.text, cat).unwrap(),
+            end: exact.offset,
+        },
+    };
+    storage.save_document_reading_position(id, exact).unwrap();
+    storage.save_reader_word_marker(id, marker).unwrap();
     storage.set_document_read(id, true).unwrap();
 
     let PasteImportOutcome::Created(deleted) = storage
@@ -85,7 +78,7 @@ fn compact_wal_snapshot_restores_every_table_and_id_sequence() {
         .load_document_reader_snapshot(deleted_id)
         .unwrap()
         .unwrap();
-    let page = ReaderPage::open_document(&opened.document, opened.page_length).unwrap();
+    let page = ReaderPage::open_document(&opened.document).unwrap();
     let ReaderAnalysis::Available(analysis_id) = opened.analyses[0].analysis else {
         panic!("expected stored analysis");
     };
@@ -94,14 +87,33 @@ fn compact_wal_snapshot_restores_every_table_and_id_sequence() {
             document_id: deleted_id,
             page: page.anchor,
             departing_position: page.position,
-            page_length: opened.page_length,
             completed_at_unix_ms: 30,
             analysis_id,
         })
         .unwrap();
     storage.record_effective_page_completion(&command).unwrap();
+    let receipt_length = |connection: &Connection| {
+        connection
+            .query_row("SELECT page_length FROM reading_completions", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
+    };
+    assert_eq!(receipt_length(&storage.connection), 250);
     storage.delete_document(deleted_id).unwrap();
-    storage.save_page_length(PageLength::Characters500).unwrap();
+    // This short deleted document had the same anchor under the old 500-character preset.
+    storage
+        .connection
+        .execute_batch(
+            "UPDATE reader_settings SET page_length = 500;
+             UPDATE reading_completions SET page_length = 500;",
+        )
+        .unwrap();
+    let typography = ReaderTypography {
+        font_size: ReaderFontSize::Sp20,
+        line_spacing: ReaderLineSpacing::Percent175,
+    };
+    storage.save_reader_typography(typography).unwrap();
     let statistics_preferences = storage
         .save_statistics_preferences(StatisticsPreferenceUpdate {
             timeframe: Some(StatisticsTimeframe::Today),
@@ -159,6 +171,25 @@ fn compact_wal_snapshot_restores_every_table_and_id_sequence() {
             rows(&restored.connection, &table),
             "{table}"
         );
+    }
+    for db in [source.path(), target.path()] {
+        let mut reopened = Storage::open(db).unwrap();
+        let opened = reopened.open_document_reader_snapshot(id).unwrap().unwrap();
+        let page = ReaderPage::open_document(&opened.document).unwrap();
+        assert_eq!(page.text.trim(), "猫 犬");
+        assert_eq!(page.position, exact);
+        assert_eq!(opened.word_marker, Some(marker));
+        assert_eq!(opened.typography, typography);
+        assert_eq!(receipt_length(&reopened.connection), 500);
+        let legacy_preference: i64 = reopened
+            .connection
+            .query_row(
+                "SELECT page_length FROM reader_settings WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(legacy_preference, 500);
     }
     let new = restored
         .unanalyzed_fixture(&PasteText::new("新しい本".into()).unwrap())

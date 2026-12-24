@@ -15,7 +15,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.yomoku.shared.Destination
 import app.yomoku.shared.Event
-import app.yomoku.shared.PageLength
+import app.yomoku.shared.ReaderFontSize
+import app.yomoku.shared.ReaderLineSpacing
+import app.yomoku.shared.ReaderTypography
 import java.io.DataInputStream
 import org.junit.Assert.*
 import org.junit.Rule
@@ -118,10 +120,11 @@ class ManualBackupsTest {
         compose.waitUntil(30_000) { owner().backupActionsEnabled }
     }
 
-    private fun pageLength(length: PageLength) {
-        compose.runOnIdle { owner().session.dispatch(Event.SetPageLength(length)) }
+    private fun setFontSize(size: ReaderFontSize) {
+        val typography = ReaderTypography(size, ReaderLineSpacing.PERCENT150)
+        compose.runOnIdle { owner().session.dispatch(Event.SetReaderTypography(typography)) }
         compose.waitUntil(30_000) {
-            owner().backupActionsEnabled && owner().session.view.pageLength == length
+            owner().backupActionsEnabled && owner().session.view.readerTypography == typography
         }
     }
 
@@ -130,12 +133,12 @@ class ManualBackupsTest {
         val uri = fixture()
         try {
             openSettings()
-            pageLength(PageLength.CHARACTERS500)
+            setFontSize(ReaderFontSize.SP18)
             val old = owner().session
             pickExport(uri)
             compose.waitUntil(30_000) { owner().backups.state == null }
             assertBackupFile(uri)
-            pageLength(PageLength.CHARACTERS750)
+            setFontSize(ReaderFontSize.SP20)
 
             pickImport(uri)
             compose.onNodeWithText("Replace all Yomoku data?").assertIsDisplayed()
@@ -145,11 +148,11 @@ class ManualBackupsTest {
             compose.onNodeWithText("Replace all Yomoku data?").assertIsDisplayed()
             name.assertIsDisplayed()
             assertSame(old, owner().session)
-            assertEquals(PageLength.CHARACTERS750, old.view.pageLength)
+            assertEquals(ReaderFontSize.SP20, old.view.readerTypography?.fontSize)
             compose.onNodeWithText("Replace data").performClick()
             compose.waitUntil(30_000) {
                 val session = owner().session
-                session !== old && session.view.pageLength == PageLength.CHARACTERS500
+                session !== old && session.view.readerTypography?.fontSize == ReaderFontSize.SP18
             }
             assertTrue(old.isClosed)
             val restored = owner().session.view
@@ -286,7 +289,7 @@ class ManualBackupsTest {
         try {
             openSettings()
             val session = owner().session
-            pageLength(PageLength.CHARACTERS1000)
+            setFontSize(ReaderFontSize.SP24)
             pickImport(null)
             pickExport(null)
             assertNull(owner().backups.state)
@@ -314,7 +317,7 @@ class ManualBackupsTest {
                 .onNodeWithText("Could not restore the backup.", substring = true)
                 .assertIsDisplayed()
             assertSame(session, owner().session)
-            assertEquals(PageLength.CHARACTERS1000, session.view.pageLength)
+            assertEquals(ReaderFontSize.SP24, session.view.readerTypography?.fontSize)
         } finally {
             resolver.delete(uri, null, null)
         }

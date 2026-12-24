@@ -209,7 +209,7 @@ fn encounter_projection_uses_page_order_on_navigation_and_rereads() {
     };
     let mut session = EffectiveReaderSession::default();
     // Each tap names the visible index, expected page count and same-page history.
-    // Tap later words first and revisit the initial page after reflow.
+    // Tap later words first and revisit the initial page.
     let first_page = [(0, 1, false)];
     let second_page = [(2, 2, true), (1, 1, false), (0, 1, false)];
     let whole_chapter = [(3, 3, true), (2, 2, true), (0, 1, false), (1, 1, false)];

@@ -9,7 +9,6 @@ import app.yomoku.shared.DocumentId
 import app.yomoku.shared.EffectiveReaderSelection
 import app.yomoku.shared.Event
 import app.yomoku.shared.ImportOutcome
-import app.yomoku.shared.PageLength
 import app.yomoku.shared.ReaderAnalysis
 import app.yomoku.shared.ReaderFontSize
 import app.yomoku.shared.ReaderLineSpacing
@@ -178,16 +177,6 @@ internal fun verifyDocumentBridge() {
                 val rejected = listener.dispatch(bridge, Event.SaveReadingPosition(invalid))
                 check(rejected.documentError == DocumentError.INVALIDDOCUMENT)
                 check(rejected.reader == saved)
-                bridge.update(Event.OpenSettings.bincodeSerialize())
-                for (length in PageLength.entries) {
-                    if (ViewModel.bincodeDeserialize(bridge.view()).pageLength == length) continue
-                    val changed = listener.dispatch(bridge, Event.SetPageLength(length))
-                    check(changed.pageLength == length)
-                    check(changed.reader?.position == saved.position)
-                    check(changed.readerAnalysis == analysis)
-                    check(changed.reader == saved)
-                }
-                bridge.update(Event.CloseSettings.bincodeSerialize())
                 val typographyPage = ViewModel.bincodeDeserialize(bridge.view()).reader
                 for (size in ReaderFontSize.entries) {
                     for (spacing in ReaderLineSpacing.entries) {
@@ -246,7 +235,6 @@ internal fun verifyDocumentBridge() {
             val initial = reopened.dispatch(bridge, Event.RefreshLibrary)
             check(initial.importSummary == null)
             check(initial.documents.single().documentId == document.documentId)
-            check(initial.pageLength == PageLength.CHARACTERS1000)
             check(
                 initial.readerTypography ==
                     ReaderTypography(ReaderFontSize.SP24, ReaderLineSpacing.PERCENT200)
@@ -369,7 +357,7 @@ internal fun verifyDocumentBridge() {
             bridge ->
             val unavailable = failure.dispatch(bridge, Event.RefreshLibrary)
             check(unavailable.documentError == DocumentError.UNAVAILABLE)
-            check(unavailable.pageLength == null)
+            check(unavailable.readerTypography == null)
             check(directory.resolve("missing").mkdir())
             check(failure.dispatch(bridge, Event.RefreshLibrary).documentError == null)
         }

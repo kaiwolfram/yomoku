@@ -136,13 +136,12 @@ fn independent_lookup_keeps_lifetime_counts_after_book_deletion_and_never_writes
         .load_document_reader_snapshot(fixture.base.document_id)
         .unwrap()
         .unwrap();
-    let page = ReaderPage::open_document(&snapshot.document, snapshot.page_length).unwrap();
+    let page = ReaderPage::open_document(&snapshot.document).unwrap();
     let command = storage_fixture::prepare(
         &mut storage,
         PageCompletionIntent {
             document_id: fixture.base.document_id,
             page: page.anchor,
-            page_length: snapshot.page_length,
             departing_position: page.position,
             completed_at_unix_ms: 200,
             analysis_id: fixture.imported.analysis_id,

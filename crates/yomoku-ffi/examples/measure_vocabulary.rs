@@ -179,7 +179,7 @@ fn seed(storage: &mut Storage, config: &Config) {
         .load_document_reader_snapshot(imported.document.document_id)
         .unwrap()
         .unwrap();
-    let page = ReaderPage::open_document(&snapshot.document, snapshot.page_length).unwrap();
+    let page = ReaderPage::open_document(&snapshot.document).unwrap();
     assert_eq!(page.text, imported.document.chapter.text);
     for index in 0..config.rereads {
         let key = storage
@@ -193,7 +193,6 @@ fn seed(storage: &mut Storage, config: &Config) {
                 PageCompletionIntent {
                     document_id: imported.document.document_id,
                     page: page.anchor,
-                    page_length: snapshot.page_length,
                     departing_position: page.position,
                     completed_at_unix_ms: DATE + index as i64 + 1,
                     analysis_id: imported.analysis_id,

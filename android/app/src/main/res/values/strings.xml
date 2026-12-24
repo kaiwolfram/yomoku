@@ -118,12 +118,6 @@
     <string name="reader_line_spacing">Line spacing: %1$d%%</string>
     <string name="reader_typography_decrease">Decrease</string>
     <string name="reader_typography_increase">Increase</string>
-    <string name="page_length_title">Page length</string>
-    <plurals name="page_length_preset">
-        <item quantity="one">%1$d character</item>
-        <item quantity="other">%1$d characters</item>
-    </plurals>
-    <string name="page_length_description">Logical pages count non-whitespace characters. Changing the length keeps your reading position.</string>
     <string name="paste_title">Paste text</string>
     <string name="paste_label">Text to import</string>
     <string name="save_to_library">Save to Library</string>

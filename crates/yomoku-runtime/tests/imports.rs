@@ -357,7 +357,10 @@ fn library_settings_and_invalid_pastes_never_load_analyzer() {
     router.update(Event::OpenSettings, |_| unreachable!());
     assert!(dispatch(
         &router,
-        Event::SetPageLength(yomoku_core::pagination::PageLength::Characters750)
+        Event::SetReaderTypography(yomoku_core::typography::ReaderTypography {
+            font_size: yomoku_core::typography::ReaderFontSize::Sp20,
+            ..Default::default()
+        })
     )
     .document_error
     .is_none());

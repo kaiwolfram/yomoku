@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.yomoku.shared.*
@@ -23,12 +24,11 @@ class SettingsScreenTest {
     @Test
     fun groupedSettingsKeepAccessibleControlsAndFullWidthNoticesInBothThemes() {
         val core = ViewModelProvider(compose.activity)[CoreSessionOwner::class.java].session
-        compose.waitUntil(30_000) { !core.view.storageBusy && core.view.pageLength != null }
+        compose.waitUntil(30_000) { !core.view.storageBusy && core.view.readerTypography != null }
         val view =
             core.view.copy(
                 settingsOpen = true,
                 ankiSetup = AnkiSetupPhase.Ready,
-                pageLength = PageLength.CHARACTERS250,
                 readerTypography =
                     ReaderTypography(ReaderFontSize.SP16, ReaderLineSpacing.PERCENT150),
             )
@@ -71,10 +71,10 @@ class SettingsScreenTest {
                 compose.onNodeWithTag("${tag}_increase").performClick()
                 assertTrue(events.last() is Event.SetReaderTypography)
             }
+            compose.onNodeWithText("Page length").assertDoesNotExist()
             listOf(250, 500, 750, 1000).forEach { size ->
-                compose.onNodeWithTag("page_length_$size").performScrollTo().assertIsEnabled()
+                compose.onNodeWithTag("page_length_$size").assertDoesNotExist()
             }
-            compose.onNodeWithTag("page_length_250").assertIsSelected()
             compose
                 .onNodeWithText("AnkiDroid")
                 .performScrollTo()
@@ -101,9 +101,10 @@ class SettingsScreenTest {
                 val bounds = row.getUnclippedBoundsInRoot()
                 assertTrue((bounds.bottom - bounds.top).value >= 48f)
                 val width = bounds.right - bounds.left
-                val pageBounds = compose.onNodeWithTag("page_length_250").getUnclippedBoundsInRoot()
-                val pageWidth = pageBounds.right - pageBounds.left
-                assertEquals(pageWidth.value, width.value, 0.5f)
+                val settingsBounds =
+                    compose.onNodeWithTag("settings_scroll").getUnclippedBoundsInRoot()
+                val contentWidth = settingsBounds.right - settingsBounds.left - 32.dp
+                assertEquals(contentWidth.value, width.value, 0.5f)
                 row.performClick()
                 compose.onNodeWithText("Close").performClick()
             }

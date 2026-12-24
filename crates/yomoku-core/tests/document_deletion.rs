@@ -41,7 +41,6 @@ fn loaded_count(count: i64) -> Core<Yomoku> {
                 })
                 .collect(),
             Default::default(),
-            Default::default(),
         ),
     );
     core

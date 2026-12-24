@@ -4,7 +4,7 @@ use yomoku_core::{
     dictionary::DictionaryCandidates,
     effective_reader::EffectiveReaderWordDetails,
     effective_storage::{EffectiveStorageOperation as Op, EffectiveStorageResult as Output},
-    pagination::{PageLength, ReadingPosition},
+    pagination::ReadingPosition,
     storage::DocumentError,
 };
 
@@ -69,7 +69,6 @@ pub(super) fn intent(selection: EffectiveReaderSelection) -> PageCompletionInten
     PageCompletionIntent {
         document_id: selection.page.base.document_id,
         page: selection.page.base.page,
-        page_length: PageLength::default(),
         departing_position: ReadingPosition {
             source_id: selection.page.base.page.source_id,
             chapter_id: selection.page.base.page.chapter_id,

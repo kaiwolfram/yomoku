@@ -205,8 +205,6 @@ class ReaderImagesTest {
         compose.waitUntil(30_000) {
             !core().view.storageBusy
         }
-        compose.onNodeWithTag("page_length_250").performClick()
-        compose.waitUntil(30_000) { !core().view.storageBusy }
         compose.onNodeWithText("SVG renderer credits").performScrollTo().performClick()
         compose.waitUntil(30_000) {
             compose.onAllNodesWithTag("svg_notices_text").fetchSemanticsNodes().any {

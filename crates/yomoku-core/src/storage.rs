@@ -7,7 +7,7 @@ use crate::document::{DocumentId, LibraryDocument, ReaderDocument};
 use crate::effective_storage::{EffectiveStorageOperation, EffectiveStorageResult};
 use crate::imports::{EpubImport, SrtImport, TxtImport};
 use crate::library::LibraryWordDistribution;
-use crate::pagination::{PageLength, ReadingPosition};
+use crate::pagination::ReadingPosition;
 use crate::reader::DocumentReaderSnapshot;
 use crate::typography::ReaderTypography;
 
@@ -30,7 +30,6 @@ pub enum StorageOperation {
         document_id: DocumentId,
         position: ReadingPosition,
     },
-    SavePageLength(PageLength),
     SaveReaderTypography(ReaderTypography),
     ImportTxt(TxtImport),
     ImportSrt(SrtImport),
@@ -139,7 +138,7 @@ pub enum DocumentError {
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 #[repr(C)]
 pub enum StorageResult {
-    Listed(Vec<LibraryDocument>, PageLength, ReaderTypography),
+    Listed(Vec<LibraryDocument>, ReaderTypography),
     LibraryWordDistributionsLoaded(Vec<LibraryWordDistribution>),
     DocumentDeleted(DocumentId),
     DocumentRenamed {
@@ -152,7 +151,6 @@ pub enum StorageResult {
     Existing(LibraryDocument),
     Loaded(DocumentReaderSnapshot),
     PositionSaved(ReaderDocument),
-    PageLengthSaved(PageLength),
     ReaderTypographySaved(ReaderTypography),
 
     Failed(DocumentError),

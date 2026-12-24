@@ -3,7 +3,7 @@ use std::{convert::Infallible, sync::mpsc, time::Duration};
 use yomoku_core::{
     analysis::{ChapterAnalysis, SplitMode},
     document::{ChapterText, DocumentId, PasteText, TextOffset},
-    pagination::{LogicalPages, PageLength, ReadingPosition},
+    pagination::{LogicalPages, ReadingPosition},
     vocabulary::{Surface, VocabularyStatus},
 };
 use yomoku_import::epub::{self, EpubChapter};
@@ -236,11 +236,9 @@ fn epub_missing_title_uses_literal_filename_and_image_only_chapter_is_retained()
         .iter()
         .map(|c| c.chapter.clone())
         .collect();
-    for preset in PageLength::ALL {
-        let pages = LogicalPages::new(&chapters, preset).unwrap();
-        assert_eq!(pages.pages().len(), 2);
-        assert_ne!(pages.pages()[0].chapter_id, pages.pages()[1].chapter_id);
-    }
+    let pages = LogicalPages::new(&chapters).unwrap();
+    assert_eq!(pages.pages().len(), 2);
+    assert_ne!(pages.pages()[0].chapter_id, pages.pages()[1].chapter_id);
     assert_eq!(
         storage
             .load_epub_document(imported.document.document_id)

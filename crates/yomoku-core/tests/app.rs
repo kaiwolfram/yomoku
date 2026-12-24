@@ -137,7 +137,6 @@ fn starts_in_library() {
             dictionary_part_status: None,
             bookmark_write: None,
             reader_typography: None,
-            page_length: None,
             import_summary: None,
         }
     );

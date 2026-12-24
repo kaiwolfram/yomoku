@@ -4,12 +4,12 @@ use yomoku_core::{
     completion::{AnalyzedCompletionOutcome, PageCompletion, PageCompletionIntent},
     document::{ChapterId, CompletionCommandId, DocumentId, ReaderDocument, SourceId, TextOffset},
     effective_reader::{EffectivePageCompletion, EffectiveReaderTokenKey},
-    pagination::ReadingPosition,
+    pagination::{ReadingPosition, LOGICAL_PAGE_TARGET},
 };
 
 use crate::{
     documents::write_position_in, encounters::record_effective_occurrences_in,
-    reader_documents::load_reader_document_in, settings::read_page_length, Storage, StorageError,
+    reader_documents::load_reader_document_in, Storage, StorageError,
 };
 
 impl Storage {
@@ -27,16 +27,14 @@ impl Storage {
         if key.document_id != intent.document_id
             || key.page != intent.page
             || key.segmentation.original_analysis_id != intent.analysis_id
-            || read_page_length(&transaction)? != intent.page_length
         {
             return Err(StorageError::InvalidCompletion);
         }
         let revision = self.reader_integrity.revision(&transaction)?;
-        let layout = match self.reader_integrity.cached_layout(
-            intent.document_id,
-            intent.page_length,
-            revision,
-        ) {
+        let layout = match self
+            .reader_integrity
+            .cached_layout(intent.document_id, revision)
+        {
             Some(layout) => layout,
             None => {
                 let document = load_reader_document_in(
@@ -45,8 +43,7 @@ impl Storage {
                     &self.reader_integrity,
                 )?
                 .ok_or(StorageError::InvalidCompletion)?;
-                self.reader_integrity
-                    .layout(&document, intent.page_length, revision)?
+                self.reader_integrity.layout(&document, revision)?
             }
         };
         let chapter = self
@@ -77,7 +74,6 @@ impl Storage {
                 .map_err(|_| StorageError::InvalidCompletion)?,
             document_id: intent.document_id,
             page: intent.page,
-            page_length: intent.page_length,
             departing_position: intent.departing_position,
             completed_at_unix_ms: intent.completed_at_unix_ms,
         };
@@ -99,7 +95,7 @@ impl Storage {
     }
 
     /// Commit the verified reservation atomically. Committed retries use the
-    /// receipt and remain safe after document deletion or reflow.
+    /// receipt and remain safe after document deletion.
     pub fn record_effective_page_completion(
         &mut self,
         frozen: &EffectivePageCompletion,
@@ -140,7 +136,7 @@ impl Storage {
             ":start": i64::from(completion.page.range.start),
             ":end": i64::from(completion.page.range.end),
             ":departing": i64::from(completion.departing_position.offset),
-            ":length": completion.page_length.characters() as i64,
+            ":length": LOGICAL_PAGE_TARGET as i64,
             ":date": completion.completed_at_unix_ms,
         };
         let Some(pending) = pending else {
@@ -173,18 +169,14 @@ impl Storage {
             transaction.commit()?;
             return Ok((AnalyzedCompletionOutcome::AlreadyRecorded, None));
         };
-        if pending != completion_fingerprint(frozen)?
-            || read_page_length(&transaction)? != completion.page_length
-        {
+        if pending != completion_fingerprint(frozen)? {
             return Err(StorageError::InvalidCompletion);
         }
         let revision = self.reader_integrity.revision(&transaction)?;
         let mut document =
             load_reader_document_in(&transaction, completion.document_id, &self.reader_integrity)?
                 .ok_or(StorageError::InvalidCompletion)?;
-        let layout = self
-            .reader_integrity
-            .layout(&document, completion.page_length, revision)?;
+        let layout = self.reader_integrity.layout(&document, revision)?;
         let current = document
             .current_position()
             .map_err(|_| StorageError::InvalidCompletion)?;

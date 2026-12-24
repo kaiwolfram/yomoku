@@ -1,7 +1,7 @@
 use yomoku_core::{
     analysis::{AnalysisProfile, AnalyzedToken, ChapterAnalysis, SplitMode},
     document::{ChapterText, PasteText, TextAnchor, TextOffset, TextRange},
-    pagination::{PageLength, ReadingPosition},
+    pagination::ReadingPosition,
     reader::{DocumentReaderSnapshot, ReaderAnalysis},
     vocabulary::Surface,
 };
@@ -54,7 +54,7 @@ fn counts(storage: &Storage) -> (i64, i64, i64, i64) {
 }
 
 #[test]
-fn reader_snapshot_pins_original_mode_b_with_exact_position_and_preset_after_reopen() {
+fn reader_snapshot_pins_original_mode_b_with_exact_position_after_reopen() {
     let database = TestDatabase::new();
     let mut storage = Storage::open(database.path()).unwrap();
     let mut document = storage
@@ -89,7 +89,6 @@ fn reader_snapshot_pins_original_mode_b_with_exact_position_and_preset_after_reo
         .map(|value| value.map(crate::tests::as_paste))
         .unwrap();
     document.reading_position = Some(position);
-    storage.save_page_length(PageLength::Characters750).unwrap();
     drop(storage);
     let mut storage = Storage::open(database.path()).unwrap();
     storage
@@ -110,7 +109,6 @@ fn reader_snapshot_pins_original_mode_b_with_exact_position_and_preset_after_reo
             last_read_sequence: None,
             typography: Default::default(),
             document: document.into(),
-            page_length: PageLength::Characters750,
         })
     );
     assert_eq!(fs::read(database.path()).unwrap(), before);

@@ -38,7 +38,7 @@ use crate::{
     },
     imports::{EpubImport, SrtImport, TxtImport},
     library::{valid_document_title, LibraryRenameState, LibrarySort, LibraryWordDistribution},
-    pagination::{PageLayout, PageLength, ReadingPosition},
+    pagination::{PageLayout, ReadingPosition},
     reader::{ReaderAnalysis, ReaderChapterAnalysis, ReaderPage, ReaderTokenKey},
     storage::{DocumentError, StorageOperation, StorageResult},
 };
@@ -132,7 +132,6 @@ pub struct Model {
     reader_word_marker: Option<TextAnchor>,
     reader_layout: Option<PageLayout>,
     reader_analyses: Vec<ReaderChapterAnalysis>,
-    page_length: Option<PageLength>,
     reader_typography: Option<ReaderTypography>,
     import_summary: Option<ImportSummary>,
     deferred_reader_event: Option<Event>,
@@ -193,7 +192,6 @@ pub enum Event {
     /// Position-only persistence hook.
     /// Page completion uses a separate command.
     SaveReadingPosition(ReadingPosition),
-    SetPageLength(PageLength),
     SetReaderTypography(ReaderTypography),
     DismissImportSummary,
     /// Retry preparation or the exact frozen analyzed command after a failure.
@@ -439,7 +437,6 @@ pub struct ViewModel {
     /// Present only for an opened reader; Missing identifies unavailable stored analysis.
     pub reader_analysis: Option<ReaderAnalysis>,
     /// None until persisted settings have been loaded successfully.
-    pub page_length: Option<PageLength>,
     pub reader_typography: Option<ReaderTypography>,
     pub import_summary: Option<ImportSummary>,
     pub completion_save_pending: bool,
@@ -710,15 +707,6 @@ impl App for Yomoku {
                     return Command::done();
                 }
                 Some(StorageOperation::SaveReaderTypography(*typography))
-            }
-            Event::SetPageLength(length) => {
-                if !model.settings_open
-                    || model.page_length.is_none()
-                    || model.page_length == Some(*length)
-                {
-                    return Command::done();
-                }
-                Some(StorageOperation::SavePageLength(*length))
             }
             Event::SkipReaderPage { document_id, .. }
             | Event::JumpToReaderPage { document_id, .. } => {
@@ -994,11 +982,10 @@ impl App for Yomoku {
                     }
                     StorageResult::ImportCancelled => {}
 
-                    StorageResult::Listed(documents, length, typography) => {
+                    StorageResult::Listed(documents, typography) => {
                         model.invalidate_library_words();
                         model.reader_typography = Some(typography);
                         model.documents = documents;
-                        model.apply_page_length(length);
                     }
                     StorageResult::LibraryWordDistributionsLoaded(distributions) => {
                         if loading_library_words {
@@ -1008,7 +995,6 @@ impl App for Yomoku {
                     StorageResult::ReaderTypographySaved(typography) => {
                         model.reader_typography = Some(typography);
                     }
-                    StorageResult::PageLengthSaved(length) => model.apply_page_length(length),
                     StorageResult::Created(document) | StorageResult::Existing(document) => {
                         let outcome = import_outcome.expect("import result");
                         if outcome == ImportOutcome::Created
@@ -1054,7 +1040,6 @@ impl App for Yomoku {
                         {
                             entry.last_read_sequence = snapshot.last_read_sequence;
                         }
-                        model.apply_page_length(snapshot.page_length);
                         if pending_reader == Some(document.document_id)
                             && model.content_route == ContentRoute::Reader
                         {
@@ -1116,7 +1101,6 @@ impl App for Yomoku {
             | Event::OpenReader(_)
             | Event::LoadReaderTokens(_)
             | Event::SetReaderTypography(_)
-            | Event::SetPageLength(_)
             | Event::SaveReadingPosition(_) => unreachable!(),
             Event::RetryReaderCompletion
             | Event::PreviousReaderPage { .. }
@@ -1224,7 +1208,6 @@ impl App for Yomoku {
             reader: model.reader.clone(),
             reader_word_marker: model.reader_word_marker,
             reader_analysis: model.reader_analysis,
-            page_length: model.page_length,
             reader_typography: model.reader_typography,
             import_summary: model.import_summary.clone(),
             completion_save_pending: model.completion_pending(),
@@ -1296,7 +1279,6 @@ impl Yomoku {
                 | StorageOperation::ImportTxt(_)
                 | StorageOperation::ImportSrt(_)
                 | StorageOperation::ImportEpub(_)
-                | StorageOperation::SavePageLength(_)
                 | StorageOperation::SaveReadingPosition { .. }
         ) && !skip
         {
@@ -1439,18 +1421,14 @@ impl Model {
         &mut self,
         document: &ReaderDocument,
     ) -> Result<ReaderPage, crate::document::InvalidTextValue> {
-        let length = self.page_length.unwrap_or_default();
         let position = document.current_position()?;
-        if self
-            .reader_layout
-            .as_ref()
-            .is_none_or(|layout| layout.length() != length)
+        if self.reader_layout.is_none()
             || self
                 .reader_document
                 .as_ref()
                 .is_none_or(|previous| previous.chapters != document.chapters)
         {
-            self.reader_layout = Some(PageLayout::new(&document.chapters, length)?);
+            self.reader_layout = Some(PageLayout::new(&document.chapters)?);
         }
         ReaderPage::at_layout(document, position, self.reader_layout.as_ref().unwrap())
     }
@@ -1469,33 +1447,6 @@ impl Model {
                 }
             }
             Err(_) => self.document_error = Some(DocumentError::InvalidDocument),
-        }
-    }
-
-    fn apply_page_length(&mut self, length: PageLength) {
-        self.page_length = Some(length);
-        if let (Some(reader), Some(document)) = (&self.reader, &self.reader_document) {
-            if self
-                .reader_layout
-                .as_ref()
-                .is_some_and(|layout| layout.length() == length)
-            {
-                return;
-            }
-            let reflow = PageLayout::new(&document.chapters, length).and_then(|layout| {
-                ReaderPage::at_layout(document, reader.position, &layout).map(|page| (page, layout))
-            });
-            match reflow {
-                Ok((page, layout)) => {
-                    if page.anchor != reader.anchor {
-                        self.invalidate_effective_page();
-                        self.clear_reader_word();
-                    }
-                    self.reader = Some(page);
-                    self.reader_layout = Some(layout);
-                }
-                Err(_) => self.document_error = Some(DocumentError::InvalidDocument),
-            }
         }
     }
 }

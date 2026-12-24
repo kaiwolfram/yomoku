@@ -195,7 +195,6 @@ impl Yomoku {
                 let intent = PageCompletionIntent {
                     document_id: identity.base.document_id,
                     page: identity.base.page,
-                    page_length: model.page_length.expect("opened reader settings"),
                     departing_position: *position,
                     completed_at_unix_ms: *completed_at_unix_ms,
                     analysis_id,

@@ -49,7 +49,7 @@ fn load(core: &Core<Yomoku>) {
     finish(
         core,
         &mut effects,
-        StorageResult::Listed(documents(), Default::default(), Default::default()),
+        StorageResult::Listed(documents(), Default::default()),
     );
 }
 
@@ -241,7 +241,6 @@ fn opened_snapshot_recency_survives_position_updates_and_duplicate_import_result
             last_read_sequence: Some(3),
             typography: Default::default(),
             document: document.clone(),
-            page_length: Default::default(),
             analyses: vec![ReaderChapterAnalysis {
                 chapter_id: 1.try_into().unwrap(),
                 analysis: ReaderAnalysis::Missing,

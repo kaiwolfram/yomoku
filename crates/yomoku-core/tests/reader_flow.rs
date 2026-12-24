@@ -4,18 +4,14 @@ use yomoku_core::{
     document::{
         AnalysisId, ChapterId, ChapterText, DocumentId, PastedDocument, SourceId, TextOffset,
     },
-    pagination::{PageLength, ReadingPosition},
+    pagination::ReadingPosition,
     reader::{
         progress_percent, DocumentReaderSnapshot, ReaderAnalysis, ReaderChapterAnalysis, ReaderPage,
     },
     storage::{DocumentError, StorageOperation, StorageResult},
 };
 
-fn snapshot(
-    document: PastedDocument,
-    page_length: PageLength,
-    analysis: ReaderAnalysis,
-) -> StorageResult {
+fn snapshot(document: PastedDocument, analysis: ReaderAnalysis) -> StorageResult {
     StorageResult::Loaded(DocumentReaderSnapshot {
         word_marker: None,
         last_read_sequence: None,
@@ -25,7 +21,6 @@ fn snapshot(
             analysis,
         }],
         document: document.into(),
-        page_length,
     })
 }
 
@@ -44,8 +39,8 @@ fn document(text: &str) -> PastedDocument {
     }
 }
 
-fn loaded(document: PastedDocument, page_length: PageLength) -> StorageResult {
-    snapshot(document, page_length, ReaderAnalysis::Missing)
+fn loaded(document: PastedDocument) -> StorageResult {
+    snapshot(document, ReaderAnalysis::Missing)
 }
 
 #[test]
@@ -59,8 +54,7 @@ fn reopening_uses_containing_page_but_keeps_exact_saved_offset_including_eof() {
             offset: TextOffset::at(&document.chapter.text, byte).unwrap(),
         };
         document.reading_position = Some(position);
-        let page =
-            ReaderPage::open_document(&(document.clone().into()), PageLength::default()).unwrap();
+        let page = ReaderPage::open_document(&(document.clone().into())).unwrap();
         assert_eq!(page.page_number, 2);
         assert_eq!(page.text, "次の段落。");
         assert_eq!(page.position, position);
@@ -87,11 +81,7 @@ fn position_save_keeps_committed_view_until_success_and_late_results_only_update
             StorageResult::Created(document.clone().library_summary().unwrap()),
         );
         let mut effects = core.process_event(Event::OpenReader(document.document_id));
-        finish(
-            &core,
-            &mut effects,
-            loaded(document.clone(), PageLength::default()),
-        );
+        finish(&core, &mut effects, loaded(document.clone()));
         let previous = core.view().reader.unwrap();
         let position = ReadingPosition {
             offset: previous.anchor.range.end,
@@ -224,11 +214,7 @@ fn reader_opens_exact_first_logical_page_with_unicode_anchor_and_counter() {
     assert!(core.view().reader.is_none());
     assert!(effects.iter().any(|effect| matches!(effect,
         Effect::Storage(request) if request.operation == StorageOperation::OpenReader(document.document_id))));
-    finish(
-        &core,
-        &mut effects,
-        loaded(document.clone(), PageLength::default()),
-    );
+    finish(&core, &mut effects, loaded(document.clone()));
     let page = core.view().reader.unwrap();
     assert_eq!(page.text, first);
     assert_eq!(page.anchor.slice(&document.chapter).unwrap(), first);
@@ -256,105 +242,12 @@ fn cancelled_reader_loads_never_reopen_after_back_tab_or_paste_navigation() {
         let mut effects = core.process_event(Event::OpenReader(document.document_id));
         core.process_event(cancel);
         let route = core.view().content_route;
-        finish(&core, &mut effects, loaded(document, PageLength::default()));
+        finish(&core, &mut effects, loaded(document));
         assert_eq!(core.view().content_route, route);
         assert!(core.view().reader.is_none());
         assert!(core.view().reader_analysis.is_none());
         assert!(!core.view().storage_busy);
     }
-}
-
-#[test]
-fn settings_reflow_preserves_exact_position_for_all_presets_and_leaves_progress_unchanged() {
-    let text = format!("{}終。", "𠮷abc。\r\n".repeat(700));
-    for old in PageLength::ALL {
-        for new in PageLength::ALL {
-            let core = Core::<Yomoku>::new();
-            let mut document = document(&text);
-            let position = ReadingPosition {
-                source_id: document.chapter.source_id,
-                chapter_id: document.chapter.chapter_id,
-                offset: TextOffset::at(&text, 1217).unwrap(), // inside a page, after a supplementary scalar
-            };
-            document.reading_position = Some(position);
-            let mut effects = core.process_event(Event::RefreshLibrary);
-            finish(
-                &core,
-                &mut effects,
-                StorageResult::Listed(
-                    vec![document.library_summary().unwrap()],
-                    old,
-                    Default::default(),
-                ),
-            );
-            let mut effects = core.process_event(Event::OpenReader(document.document_id));
-            finish(&core, &mut effects, loaded(document.clone(), old));
-            let previous = core.view().reader.unwrap();
-            let progress = core.view().documents;
-            core.process_event(Event::OpenSettings);
-            let mut effects = core.process_event(Event::SetPageLength(new));
-            if old == new {
-                assert!(effects.is_empty());
-            } else {
-                assert_eq!(core.view().reader, Some(previous));
-                assert_eq!(core.view().page_length, Some(old));
-                assert!(core.process_event(Event::SetPageLength(old)).is_empty());
-                finish(&core, &mut effects, StorageResult::PageLengthSaved(new));
-            }
-            assert_eq!(core.view().page_length, Some(new));
-            assert_eq!(
-                core.view().reader,
-                Some(ReaderPage::at_document(&(document.clone().into()), position, new).unwrap())
-            );
-            assert_eq!(core.view().reader.unwrap().position, position);
-            assert_eq!(core.view().documents, progress);
-            core.process_event(Event::CloseSettings);
-            assert_eq!(core.view().content_route, ContentRoute::Reader);
-        }
-    }
-}
-
-#[test]
-fn settings_failures_keep_committed_page_and_late_saves_do_not_reopen_routes() {
-    let core = Core::<Yomoku>::new();
-    core.process_event(Event::OpenSettings);
-    assert!(core
-        .process_event(Event::SetPageLength(PageLength::Characters250))
-        .is_empty());
-    assert_eq!(core.view().page_length, None);
-    let document = document(&"字。\n".repeat(1000));
-    let mut effects = core.process_event(Event::OpenReader(document.document_id));
-    finish(
-        &core,
-        &mut effects,
-        loaded(document, PageLength::Characters500),
-    );
-    assert!(core
-        .process_event(Event::SetPageLength(PageLength::Characters250))
-        .is_empty());
-    core.process_event(Event::OpenSettings);
-    let previous = core.view().reader;
-    let mut effects = core.process_event(Event::SetPageLength(PageLength::Characters250));
-    finish(
-        &core,
-        &mut effects,
-        StorageResult::Failed(DocumentError::Unavailable),
-    );
-    assert_eq!(core.view().page_length, Some(PageLength::Characters500));
-    assert_eq!(core.view().reader, previous);
-    let mut effects = core.process_event(Event::SetPageLength(PageLength::Characters250));
-    assert!(core.view().document_error.is_none());
-    core.process_event(Event::CloseSettings);
-    core.process_event(Event::CloseDocument);
-    finish(
-        &core,
-        &mut effects,
-        StorageResult::PageLengthSaved(PageLength::Characters250),
-    );
-    assert_eq!(core.view().page_length, Some(PageLength::Characters250));
-    assert_eq!(core.view().content_route, ContentRoute::Main);
-    assert!(!core.view().settings_open);
-    assert!(core.view().reader.is_none());
 }
 
 #[test]
@@ -402,7 +295,6 @@ fn analyzed_reader() -> (Core<Yomoku>, PastedDocument) {
         &mut effects,
         snapshot(
             document.clone(),
-            PageLength::default(),
             ReaderAnalysis::Available(AnalysisId::try_from(42).unwrap()),
         ),
     );
@@ -482,7 +374,6 @@ fn page_jump_uses_global_chapter_order_in_both_directions() {
                 })
                 .collect(),
             document: document.clone(),
-            page_length: PageLength::default(),
         }),
     );
     for target in [2, 1] {
@@ -602,7 +493,7 @@ fn typography_list_load_and_late_save_do_not_restore_closed_reader() {
     finish(
         &core,
         &mut effects,
-        StorageResult::Listed(vec![], PageLength::default(), typography),
+        StorageResult::Listed(vec![], typography),
     );
     assert_eq!(core.view().reader_typography, Some(typography));
     core.process_event(Event::OpenSettings);
@@ -692,7 +583,6 @@ fn duplicate_summary_preserves_progress_survives_settings_and_refresh_and_can_be
         &mut effects,
         StorageResult::Listed(
             vec![document.library_summary().unwrap()],
-            PageLength::default(),
             Default::default(),
         ),
     );
@@ -723,7 +613,7 @@ fn typography_requires_loaded_preferences_commits_before_publish_and_preserves_r
     finish(
         &core,
         &mut effects,
-        StorageResult::Listed(vec![], PageLength::default(), ReaderTypography::default()),
+        StorageResult::Listed(vec![], ReaderTypography::default()),
     );
     // Loaded preferences alone do not authorize a write outside Settings/Reader.
     assert!(core
@@ -731,7 +621,7 @@ fn typography_requires_loaded_preferences_commits_before_publish_and_preserves_r
         .is_empty());
     let document = document(&"𠮷猫。\n".repeat(300));
     let mut effects = core.process_event(Event::OpenReader(document.document_id));
-    finish(&core, &mut effects, loaded(document, PageLength::default()));
+    finish(&core, &mut effects, loaded(document));
     let previous = core.view();
     assert_eq!(
         previous.reader_typography,
@@ -918,7 +808,6 @@ fn ordered_snapshot_rejects_missing_duplicate_and_foreign_chapter_analysis() {
                 last_read_sequence: None,
                 typography: Default::default(),
                 document: document.clone(),
-                page_length: PageLength::default(),
                 analyses,
             }),
         );
@@ -944,7 +833,6 @@ fn ordered_snapshot_rejects_missing_duplicate_and_foreign_chapter_analysis() {
             last_read_sequence: None,
             typography: Default::default(),
             document: document.clone(),
-            page_length: PageLength::default(),
             analyses: vec![
                 entries[1],
                 ReaderChapterAnalysis {

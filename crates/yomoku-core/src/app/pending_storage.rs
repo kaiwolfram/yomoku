@@ -31,7 +31,6 @@ pub(super) enum DocumentRequest {
     SetRead(DocumentId, bool),
     Import,
     FileImport,
-    PageLength,
     Typography,
     Position,
 }
@@ -54,7 +53,6 @@ impl DocumentRequest {
             StorageOperation::ImportTxt(_)
             | StorageOperation::ImportSrt(_)
             | StorageOperation::ImportEpub(_) => Self::FileImport,
-            StorageOperation::SavePageLength(_) => Self::PageLength,
             StorageOperation::SaveReaderTypography(_) => Self::Typography,
             StorageOperation::SaveReadingPosition { .. } => Self::Position,
             _ => unreachable!("operation has a dedicated callback owner"),

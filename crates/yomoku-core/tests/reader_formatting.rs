@@ -1,6 +1,6 @@
 use yomoku_core::{
     document::{ChapterText, PastedDocument, ReaderDocument, TextOffset, TextRange},
-    pagination::{LogicalPages, PageLength, ReadingPosition},
+    pagination::{LogicalPages, ReadingPosition},
     reader::ReaderPage,
     reader_formatting::{ReaderChapterFormatting, ReaderTextSpan, ReaderTextStyle},
 };
@@ -29,7 +29,7 @@ fn document() -> ReaderDocument {
 }
 
 #[test]
-fn formatting_clips_across_all_pages_and_presets_without_changing_text_or_position() {
+fn formatting_clips_across_pages_without_changing_text_or_position() {
     let mut document = document();
     let chapter = &document.chapters[0];
     let whole = range(&chapter.text, 0, chapter.text.len());
@@ -51,49 +51,47 @@ fn formatting_clips_across_all_pages_and_presets_without_changing_text_or_positi
     }];
     let mut plain = document.clone();
     plain.formatting.clear();
-    for length in PageLength::ALL {
-        let pages = LogicalPages::new(&document.chapters, length).unwrap();
-        let mut reconstructed = String::new();
-        for anchor in pages.pages() {
-            let position = ReadingPosition {
-                source_id: anchor.source_id,
-                chapter_id: anchor.chapter_id,
-                offset: anchor.range.start,
-            };
-            let page = ReaderPage::at_document(&document, position, length).unwrap();
-            let unformatted = ReaderPage::at_document(&plain, position, length).unwrap();
-            assert_eq!(page.text, unformatted.text);
-            assert_eq!(page.anchor, unformatted.anchor);
-            assert_eq!(page.position, unformatted.position);
-            assert_eq!(page.page_number, unformatted.page_number);
-            assert_eq!(page.total_pages, unformatted.total_pages);
-            for span in &page.formatting {
-                assert!(!span.range.slice(&page.text).unwrap().is_empty());
-            }
-            assert_eq!(
-                page.formatting.len(),
-                if anchor.range.end > tail.start { 4 } else { 3 }
-            );
-            assert_eq!(
-                page.formatting[0].range,
-                range(&page.text, 0, page.text.len())
-            );
-            reconstructed.push_str(&page.text);
+    let pages = LogicalPages::new(&document.chapters).unwrap();
+    let mut reconstructed = String::new();
+    for anchor in pages.pages() {
+        let position = ReadingPosition {
+            source_id: anchor.source_id,
+            chapter_id: anchor.chapter_id,
+            offset: anchor.range.start,
+        };
+        let page = ReaderPage::at_document(&document, position).unwrap();
+        let unformatted = ReaderPage::at_document(&plain, position).unwrap();
+        assert_eq!(page.text, unformatted.text);
+        assert_eq!(page.anchor, unformatted.anchor);
+        assert_eq!(page.position, unformatted.position);
+        assert_eq!(page.page_number, unformatted.page_number);
+        assert_eq!(page.total_pages, unformatted.total_pages);
+        for span in &page.formatting {
+            assert!(!span.range.slice(&page.text).unwrap().is_empty());
         }
-        assert_eq!(reconstructed, document.chapters[0].text);
-        document.reading_position = Some(ReadingPosition {
-            source_id: document.chapters[0].source_id,
-            chapter_id: document.chapters[0].chapter_id,
-            offset: tail.start,
-        });
         assert_eq!(
-            ReaderPage::open_document(&document, length)
-                .unwrap()
-                .position
-                .offset,
-            tail.start
+            page.formatting.len(),
+            if anchor.range.end > tail.start { 4 } else { 3 }
         );
+        assert_eq!(
+            page.formatting[0].range,
+            range(&page.text, 0, page.text.len())
+        );
+        reconstructed.push_str(&page.text);
     }
+    assert_eq!(reconstructed, document.chapters[0].text);
+    document.reading_position = Some(ReadingPosition {
+        source_id: document.chapters[0].source_id,
+        chapter_id: document.chapters[0].chapter_id,
+        offset: tail.start,
+    });
+    assert_eq!(
+        ReaderPage::open_document(&document)
+            .unwrap()
+            .position
+            .offset,
+        tail.start
+    );
 }
 
 #[test]
@@ -117,7 +115,7 @@ fn formatting_is_keyed_by_chapter_and_never_leaks_into_later_chapters() {
         offset: TextOffset::START,
     });
     document.chapters.push(second);
-    assert!(ReaderPage::open_document(&document, PageLength::default())
+    assert!(ReaderPage::open_document(&document)
         .unwrap()
         .formatting
         .is_empty());

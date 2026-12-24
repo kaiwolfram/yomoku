@@ -2,7 +2,7 @@ use super::*;
 use crate::document::{ChapterText, TextOffset};
 
 #[test]
-fn applying_positions_reuses_the_layout_until_reflow_or_content_change() {
+fn applying_positions_reuses_the_layout_until_content_changes() {
     let document = ReaderDocument {
         document_id: 1.try_into().unwrap(),
         title: "Book".into(),
@@ -19,7 +19,6 @@ fn applying_positions_reuses_the_layout_until_reflow_or_content_change() {
     };
     let mut model = Model {
         content_route: ContentRoute::Reader,
-        page_length: Some(PageLength::Characters250),
         ..Default::default()
     };
     model.reader = Some(model.project_reader(&document).unwrap());
@@ -40,20 +39,12 @@ fn applying_positions_reuses_the_layout_until_reflow_or_content_change() {
     );
     assert_eq!(model.reader.as_ref().unwrap().page_number, 2);
 
-    model.apply_page_length(PageLength::Characters500);
-    let reflowed_layout = model.reader_layout.as_ref().unwrap().pages().as_ptr();
-    assert_ne!(reflowed_layout, original_layout);
-    assert_eq!(
-        Some(model.reader.as_ref().unwrap().position),
-        document.reading_position
-    );
-
     document.chapters[0].text.push_str("続き。");
     document.reading_position.as_mut().unwrap().offset = TextOffset::START;
     model.apply_position(document);
     assert_ne!(
         model.reader_layout.as_ref().unwrap().pages().as_ptr(),
-        reflowed_layout
+        original_layout
     );
     assert_eq!(model.reader.as_ref().unwrap().page_number, 1);
 }

@@ -345,7 +345,7 @@ fn real_mode_c_import_and_completion_preserve_surfaces_and_duplicate_identity() 
     use yomoku_core::{
         completion::{AnalyzedCompletionOutcome, PageCompletionIntent},
         document::PasteText,
-        pagination::{LogicalPages, PageLength, ReadingPosition},
+        pagination::{LogicalPages, ReadingPosition},
         reader::ReaderAnalysis,
         vocabulary::{Surface, VocabularyStatus},
     };
@@ -455,12 +455,7 @@ fn real_mode_c_import_and_completion_preserve_surfaces_and_duplicate_identity() 
             .unwrap()
             .is_none());
     }
-    let page_length = PageLength::default();
-    let layout = LogicalPages::new(
-        std::slice::from_ref(&imported.document.chapter),
-        page_length,
-    )
-    .unwrap();
+    let layout = LogicalPages::new(std::slice::from_ref(&imported.document.chapter)).unwrap();
     assert_eq!(layout.pages().len(), 1);
     let page = layout.pages()[0];
     // Use the persisted original output and current global status, including
@@ -520,7 +515,6 @@ fn real_mode_c_import_and_completion_preserve_surfaces_and_duplicate_identity() 
             analysis_id: imported.analysis_id,
             document_id: imported.document.document_id,
             page,
-            page_length,
             departing_position,
             completed_at_unix_ms: 50,
         },
@@ -575,7 +569,6 @@ fn real_mode_c_import_and_completion_preserve_surfaces_and_duplicate_identity() 
             completed_at_unix_ms: 60,
             document_id: completion.completion().document_id,
             page: completion.completion().page,
-            page_length: completion.completion().page_length,
             departing_position: completion.completion().departing_position,
         },
     )
@@ -594,7 +587,7 @@ fn real_txt_import_analyzes_only_canonical_text_and_completes_with_original_anch
     use std::collections::BTreeSet;
     use yomoku_core::{
         completion::{AnalyzedCompletionOutcome, PageCompletionIntent},
-        pagination::{LogicalPages, PageLength, ReadingPosition},
+        pagination::{LogicalPages, ReadingPosition},
         reader::ReaderAnalysis,
         vocabulary::{Surface, VocabularyStatus},
     };
@@ -647,8 +640,7 @@ fn real_txt_import_analyzes_only_canonical_text_and_completes_with_original_anch
             VocabularyStatus::New
         );
     }
-    let page_length = PageLength::default();
-    let pages = LogicalPages::new(std::slice::from_ref(&document.chapter), page_length).unwrap();
+    let pages = LogicalPages::new(std::slice::from_ref(&document.chapter)).unwrap();
     let page = pages.pages()[0];
     let tokens = storage
         .load_effective_reader_tokens(document.document_id, page)
@@ -676,7 +668,6 @@ fn real_txt_import_analyzes_only_canonical_text_and_completes_with_original_anch
             analysis_id: imported.analysis_id,
             document_id: document.document_id,
             page,
-            page_length,
             departing_position: ReadingPosition {
                 source_id: page.source_id,
                 chapter_id: page.chapter_id,
@@ -745,7 +736,7 @@ fn real_srt_import_analyzes_only_canonical_text_and_completes_with_original_anch
     use std::collections::BTreeSet;
     use yomoku_core::{
         completion::{AnalyzedCompletionOutcome, PageCompletionIntent},
-        pagination::{LogicalPages, PageLength, ReadingPosition},
+        pagination::{LogicalPages, ReadingPosition},
         reader::ReaderAnalysis,
         vocabulary::{Surface, VocabularyStatus},
     };
@@ -805,8 +796,7 @@ fn real_srt_import_analyzes_only_canonical_text_and_completes_with_original_anch
             VocabularyStatus::New
         );
     }
-    let page_length = PageLength::default();
-    let pages = LogicalPages::new(std::slice::from_ref(&document.chapter), page_length).unwrap();
+    let pages = LogicalPages::new(std::slice::from_ref(&document.chapter)).unwrap();
     let page = pages.pages()[0];
     let tokens = storage
         .load_effective_reader_tokens(document.document_id, page)
@@ -834,7 +824,6 @@ fn real_srt_import_analyzes_only_canonical_text_and_completes_with_original_anch
             analysis_id: imported.analysis_id,
             document_id: document.document_id,
             page,
-            page_length,
             departing_position: ReadingPosition {
                 source_id: page.source_id,
                 chapter_id: page.chapter_id,
@@ -906,7 +895,7 @@ fn real_srt_import_analyzes_only_canonical_text_and_completes_with_original_anch
 fn real_epub_import_analyzes_every_canonical_chapter_and_reopens_without_rescan() {
     use std::collections::BTreeSet;
     use yomoku_core::{
-        pagination::{LogicalPages, PageLength},
+        pagination::LogicalPages,
         vocabulary::{Surface, VocabularyStatus},
     };
     use yomoku_storage::{EpubImportOutcome, Storage};
@@ -992,12 +981,7 @@ fn real_epub_import_analyzes_every_canonical_chapter_and_reopens_without_rescan(
         .iter()
         .map(|chapter| chapter.chapter.clone())
         .collect();
-    for preset in PageLength::ALL {
-        assert_eq!(
-            LogicalPages::new(&chapters, preset).unwrap().pages().len(),
-            2
-        );
-    }
+    assert_eq!(LogicalPages::new(&chapters).unwrap().pages().len(), 2);
     assert_eq!(storage.list_documents().unwrap()[0].progress_percent, 0);
     drop(storage);
     let mut storage = Storage::open(&path).unwrap();
@@ -1025,7 +1009,7 @@ fn real_epub_import_analyzes_every_canonical_chapter_and_reopens_without_rescan(
     let id = imported.document.document_id;
     for (index, expected) in analyses.iter().enumerate() {
         let snapshot = storage.load_document_reader_snapshot(id).unwrap().unwrap();
-        let page = ReaderPage::open_document(&snapshot.document, snapshot.page_length).unwrap();
+        let page = ReaderPage::open_document(&snapshot.document).unwrap();
         assert_eq!(page.page_number, index as u64 + 1);
         assert_eq!(page.total_pages, 2);
         let tokens = storage
@@ -1059,7 +1043,6 @@ fn real_epub_import_analyzes_every_canonical_chapter_and_reopens_without_rescan(
             PageCompletionIntent {
                 document_id: id,
                 page: page.anchor,
-                page_length: snapshot.page_length,
                 departing_position: page.position,
                 completed_at_unix_ms: 300,
                 analysis_id: imported.analysis_ids[index],
@@ -1091,7 +1074,7 @@ fn real_epub_import_analyzes_every_canonical_chapter_and_reopens_without_rescan(
     let mut storage = Storage::open(&path).unwrap();
     let opened = storage.open_document_reader_snapshot(id).unwrap().unwrap();
     assert_eq!(
-        ReaderPage::open_document(&opened.document, opened.page_length)
+        ReaderPage::open_document(&opened.document)
             .unwrap()
             .page_number,
         1
@@ -1308,7 +1291,7 @@ fn joined_surfaces_register_once_retain_status_and_count_once_across_pages() {
         completion::{AnalyzedCompletionOutcome, PageCompletionIntent},
         document::PasteText,
         library::WordStatusCounts,
-        pagination::{LogicalPages, PageLength, ReadingPosition},
+        pagination::{LogicalPages, ReadingPosition},
         vocabulary::{Surface, VocabularyStatus},
     };
     use yomoku_storage::{PasteImportOutcome, Storage};
@@ -1332,11 +1315,10 @@ fn joined_surfaces_register_once_retain_status_and_count_once_across_pages() {
         .set_vocabulary_status(entry.id, VocabularyStatus::Familiar, 20)
         .unwrap()
         .unwrap();
-    let page_length = PageLength::default();
-    // Place the first joined surface across the threshold for the current preset.
+    // Place the first joined surface across the page threshold.
     let text = PasteText::new(format!(
         "{}. 食べました。\n食べました。",
-        "x".repeat(page_length.characters() - 3)
+        "x".repeat(yomoku_core::pagination::LOGICAL_PAGE_TARGET - 3)
     ))
     .unwrap();
     let PasteImportOutcome::Created(imported) = storage
@@ -1369,11 +1351,7 @@ fn joined_surfaces_register_once_retain_status_and_count_once_across_pages() {
             .collect::<Vec<_>>(),
         ["食べました", "食べました"]
     );
-    let layout = LogicalPages::new(
-        std::slice::from_ref(&imported.document.chapter),
-        page_length,
-    )
-    .unwrap();
+    let layout = LogicalPages::new(std::slice::from_ref(&imported.document.chapter)).unwrap();
     assert_eq!(layout.pages().len(), 2);
     let first = snapshot
         .tokens
@@ -1401,7 +1379,6 @@ fn joined_surfaces_register_once_retain_status_and_count_once_across_pages() {
                 analysis_id: imported.analysis_id,
                 document_id: imported.document.document_id,
                 page,
-                page_length,
                 departing_position: ReadingPosition {
                     source_id: page.source_id,
                     chapter_id: page.chapter_id,

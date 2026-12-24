@@ -7,7 +7,7 @@ use crate::{
         AnalysisId, ChapterId, DocumentId, InvalidTextValue, LibraryDocument, PastedDocument,
         ReaderDocument, TextAnchor, VocabularyId,
     },
-    pagination::{PageLayout, PageLength, ReadingPosition},
+    pagination::{PageLayout, ReadingPosition},
     vocabulary::VocabularyStatus,
 };
 
@@ -29,7 +29,6 @@ pub struct DocumentReaderSnapshot {
     pub typography: crate::typography::ReaderTypography,
     pub document: ReaderDocument,
     pub word_marker: Option<TextAnchor>,
-    pub page_length: PageLength,
     pub analyses: Vec<ReaderChapterAnalysis>,
 }
 
@@ -100,20 +99,16 @@ pub struct ReaderPage {
 }
 
 impl ReaderPage {
-    pub fn open_document(
-        document: &ReaderDocument,
-        length: PageLength,
-    ) -> Result<Self, InvalidTextValue> {
-        Self::at_document(document, document.current_position()?, length)
+    pub fn open_document(document: &ReaderDocument) -> Result<Self, InvalidTextValue> {
+        Self::at_document(document, document.current_position()?)
     }
 
     pub fn at_document(
         document: &ReaderDocument,
         position: ReadingPosition,
-        length: PageLength,
     ) -> Result<Self, InvalidTextValue> {
         document.validate()?;
-        let pages = PageLayout::new(&document.chapters, length)?;
+        let pages = PageLayout::new(&document.chapters)?;
         Self::at_layout(document, position, &pages)
     }
 

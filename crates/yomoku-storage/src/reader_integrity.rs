@@ -14,7 +14,7 @@ use yomoku_core::{
     analysis::ChapterAnalysis,
     document::{ChapterId, ChapterText, DocumentId, ReaderDocument, SourceId},
     effective_reader::EffectiveReaderChapter,
-    pagination::{PageLayout, PageLength},
+    pagination::PageLayout,
 };
 
 use crate::{reader_words::SelectionRevision, StorageError};
@@ -169,32 +169,27 @@ impl ReaderIntegrity {
     pub fn cached_layout(
         &self,
         document: DocumentId,
-        length: PageLength,
         revision: ReaderRevision,
     ) -> Option<Arc<PageLayout>> {
         self.layout
             .borrow()
             .as_ref()
-            .filter(|(id, saved, layout)| {
-                *id == document && *saved == revision.canonical && layout.length() == length
-            })
+            .filter(|(id, saved, _)| *id == document && *saved == revision.canonical)
             .map(|(_, _, layout)| layout.clone())
     }
 
     pub fn layout(
         &self,
         document: &ReaderDocument,
-        length: PageLength,
         revision: ReaderRevision,
     ) -> Result<Arc<PageLayout>, StorageError> {
-        if let Some(layout) = self.cached_layout(document.document_id, length, revision) {
+        if let Some(layout) = self.cached_layout(document.document_id, revision) {
             return Ok(layout);
         }
         #[cfg(test)]
         crate::tests::reader_work::LAYOUTS.update(|count| count + 1);
         let layout = Arc::new(
-            PageLayout::new(&document.chapters, length)
-                .map_err(|_| StorageError::InvalidDocument)?,
+            PageLayout::new(&document.chapters).map_err(|_| StorageError::InvalidDocument)?,
         );
         self.layout.replace(Some((
             document.document_id,

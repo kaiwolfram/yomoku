@@ -27,7 +27,6 @@ use yomoku_core::{
         EffectiveReaderSession, EffectiveSelectionCommand,
     },
     effective_storage::{EffectiveStorageOperation as Op, EffectiveStorageResult as Output},
-    pagination::PageLength,
     reader::{ReaderAnalysis, ReaderPage, ReaderTokenKey},
     storage::{DocumentError, StorageOperation, StorageResult},
     vocabulary::{Surface, VocabularyStatus},
@@ -151,7 +150,7 @@ impl Fixture {
             .unwrap()
             .unwrap()
             .document;
-        let page = ReaderPage::open_document(&document, PageLength::default()).unwrap();
+        let page = ReaderPage::open_document(&document).unwrap();
         let base = ReaderTokenKey {
             document_id: document.document_id,
             page: page.anchor,

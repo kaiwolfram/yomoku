@@ -199,10 +199,6 @@ fn current_schema_has_only_release_tables_and_reopens_without_writes() {
     );
     assert_eq!(storage.anki_default_deck().unwrap(), None);
     assert_eq!(
-        storage.page_length().unwrap(),
-        yomoku_core::pagination::PageLength::default()
-    );
-    assert_eq!(
         storage.reader_typography().unwrap(),
         yomoku_core::typography::ReaderTypography::default()
     );
@@ -450,9 +446,7 @@ fn reserve_current(
     date: i64,
 ) -> yomoku_core::effective_reader::EffectivePageCompletion {
     let snapshot = storage.load_document_reader_snapshot(id).unwrap().unwrap();
-    let page =
-        yomoku_core::reader::ReaderPage::open_document(&snapshot.document, snapshot.page_length)
-            .unwrap();
+    let page = yomoku_core::reader::ReaderPage::open_document(&snapshot.document).unwrap();
     let yomoku_core::reader::ReaderAnalysis::Available(analysis_id) = snapshot
         .analyses
         .iter()
@@ -467,7 +461,6 @@ fn reserve_current(
             document_id: id,
             page: page.anchor,
             departing_position: page.position,
-            page_length: snapshot.page_length,
             analysis_id,
             completed_at_unix_ms: date,
         })

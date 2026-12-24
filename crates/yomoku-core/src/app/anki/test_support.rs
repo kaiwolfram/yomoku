@@ -28,7 +28,7 @@ pub(super) fn fixture() -> (Model, AnkiSelection) {
         formatting: vec![],
         images: vec![],
     };
-    let page = ReaderPage::open_document(&document, PageLength::default()).unwrap();
+    let page = ReaderPage::open_document(&document).unwrap();
     let analysis_id = 4.try_into().unwrap();
     let start = chapter.text.rfind('猫').unwrap();
     let original = ChapterAnalysis {

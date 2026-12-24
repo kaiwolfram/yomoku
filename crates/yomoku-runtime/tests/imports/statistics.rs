@@ -29,12 +29,11 @@ fn seed(database: &Database) -> (Storage, yomoku_core::document::DocumentId) {
         .unwrap();
     let id = imported.document.document_id;
     let snapshot = storage.load_document_reader_snapshot(id).unwrap().unwrap();
-    let page = ReaderPage::open_document(&snapshot.document, snapshot.page_length).unwrap();
+    let page = ReaderPage::open_document(&snapshot.document).unwrap();
 
     let intent = PageCompletionIntent {
         document_id: id,
         page: page.anchor,
-        page_length: snapshot.page_length,
         departing_position: page.position,
         completed_at_unix_ms: NOW - 60 * DAY,
         analysis_id: imported.analysis_id,

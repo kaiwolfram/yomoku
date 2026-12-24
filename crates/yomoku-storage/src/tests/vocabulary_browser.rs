@@ -43,11 +43,10 @@ fn intent(storage: &mut Storage, imported: &AnalyzedPaste, date: i64) -> PageCom
         .load_document_reader_snapshot(imported.document.document_id)
         .unwrap()
         .unwrap();
-    let page = ReaderPage::open_document(&snapshot.document, snapshot.page_length).unwrap();
+    let page = ReaderPage::open_document(&snapshot.document).unwrap();
     PageCompletionIntent {
         document_id: snapshot.document.document_id,
         page: page.anchor,
-        page_length: snapshot.page_length,
         departing_position: page.position,
         completed_at_unix_ms: date,
         analysis_id: imported.analysis_id,

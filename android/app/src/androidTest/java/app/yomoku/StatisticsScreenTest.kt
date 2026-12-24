@@ -47,7 +47,6 @@ class StatisticsScreenTest {
                     },
                 readerTypography =
                     ReaderTypography(ReaderFontSize.SP16, ReaderLineSpacing.PERCENT150),
-                pageLength = PageLength.CHARACTERS250,
             )
         render()
         fun assertTop(node: SemanticsNodeInteraction) {

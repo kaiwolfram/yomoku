@@ -8,8 +8,10 @@ import app.yomoku.shared.DocumentError
 import app.yomoku.shared.EffectiveReaderSelection
 import app.yomoku.shared.Event
 import app.yomoku.shared.ImportOutcome
-import app.yomoku.shared.PageLength
+import app.yomoku.shared.ReaderFontSize
+import app.yomoku.shared.ReaderLineSpacing
 import app.yomoku.shared.ReaderTokenKey
+import app.yomoku.shared.ReaderTypography
 import app.yomoku.shared.TextEncoding
 import app.yomoku.shared.TextOffset
 import app.yomoku.shared.TxtImport
@@ -364,9 +366,10 @@ class DocumentSessionTest {
             assertEquals(position, saved.reader!!.position)
             document = saved.reader
             dispatch(core, Event.OpenSettings)
+            val typography = ReaderTypography(ReaderFontSize.SP20, ReaderLineSpacing.PERCENT175)
             assertEquals(
-                PageLength.CHARACTERS750,
-                dispatch(core, Event.SetPageLength(PageLength.CHARACTERS750)).pageLength,
+                typography,
+                dispatch(core, Event.SetReaderTypography(typography)).readerTypography,
             )
             dispatch(core, Event.CloseSettings)
             val summaries = saved.documents
@@ -387,7 +390,7 @@ class DocumentSessionTest {
             active = core
             val initial = awaitIdle(core)
             assertEquals(summaries, initial.documents)
-            assertEquals(PageLength.CHARACTERS750, initial.pageLength)
+            assertEquals(typography, initial.readerTypography)
             assertEquals(
                 document,
                 dispatch(core, Event.OpenReader(document.documentId)).reader,

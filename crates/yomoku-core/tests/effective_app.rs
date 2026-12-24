@@ -11,7 +11,7 @@ use yomoku_core::{
     },
     effective_session::{EffectivePageIdentity, EffectiveReaderRequest},
     effective_storage::{EffectiveStorageOperation as Op, EffectiveStorageResult as Output},
-    pagination::{PageLength, ReadingPosition},
+    pagination::ReadingPosition,
     reader::{DocumentReaderSnapshot, ReaderAnalysis, ReaderChapterAnalysis, ReaderTokenKey},
     storage::{DocumentError, StorageOperation, StorageResult},
     vocabulary::Surface,
@@ -83,7 +83,6 @@ impl Fixture {
             StorageResult::Loaded(DocumentReaderSnapshot {
                 word_marker: None,
                 document: document.clone(),
-                page_length: PageLength::default(),
                 typography: yomoku_core::typography::ReaderTypography::default(),
                 analyses: vec![ReaderChapterAnalysis {
                     chapter_id: document.chapters[0].chapter_id,
@@ -165,7 +164,6 @@ impl Fixture {
                     command_id: 10.try_into().unwrap(),
                     document_id: intent.document_id,
                     page: intent.page,
-                    page_length: intent.page_length,
                     departing_position: intent.departing_position,
                     completed_at_unix_ms: intent.completed_at_unix_ms,
                 })
@@ -432,8 +430,8 @@ fn read_failure_and_dismissal_ignore_old_callbacks_without_releasing_new_work() 
 }
 
 #[test]
-fn page_movement_reflow_and_exit_retire_compact_completion_callbacks_before_io() {
-    for action in 0..5 {
+fn page_movement_and_exit_retire_compact_completion_callbacks_before_io() {
+    for action in 0..4 {
         let f = Fixture::new(true);
         let identity = f.load();
         match action {
@@ -447,15 +445,10 @@ fn page_movement_reflow_and_exit_retire_compact_completion_callbacks_before_io()
             2 => {
                 f.core.process_event(Event::OpenPaste);
             }
-            3 => {
+            _ => {
                 f.core.process_event(Event::SaveReadingPosition(
                     f.core.view().reader.unwrap().position,
                 ));
-            }
-            _ => {
-                f.core.process_event(Event::OpenSettings);
-                f.core
-                    .process_event(Event::SetPageLength(PageLength::Characters500));
             }
         }
         assert!(f.core.view().effective_reader_tokens.is_none());
@@ -516,7 +509,6 @@ fn missing_analysis_stays_plain_and_cannot_complete_or_rescan() {
         StorageResult::Loaded(DocumentReaderSnapshot {
             word_marker: None,
             document: f.document.clone(),
-            page_length: PageLength::default(),
             typography: Default::default(),
             analyses: vec![ReaderChapterAnalysis {
                 chapter_id: f.document.chapters[0].chapter_id,

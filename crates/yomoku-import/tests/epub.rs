@@ -5,7 +5,7 @@ use std::{
 
 use yomoku_core::{
     document::{ChapterId, ChapterText, SourceId, TextOffset},
-    pagination::{LogicalPages, PageLength},
+    pagination::LogicalPages,
 };
 use yomoku_import::epub::{parse, parse_with_limits, EpubError, EpubLimits, SpanKind};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
@@ -504,7 +504,7 @@ fn empty_chapters_are_omitted_image_only_chapters_remain_and_empty_book_fails() 
 }
 
 #[test]
-fn all_presets_reconstruct_text_and_never_cross_epub_chapter_boundaries() {
+fn pages_reconstruct_text_and_never_cross_epub_chapter_boundaries() {
     let document = parse(&with_body(&format!(
         "<h1>章</h1>{}",
         "<p>日本語𠮷😀と<ruby>漢字<rt>かんじ</rt></ruby>。</p>".repeat(300)
@@ -520,18 +520,16 @@ fn all_presets_reconstruct_text_and_never_cross_epub_chapter_boundaries() {
             text: chapter.text.clone(),
         })
         .collect();
-    for length in PageLength::ALL {
-        let pages = LogicalPages::new(&chapters, length).unwrap();
-        assert!(pages.pages().len() > 2);
-        for chapter in &chapters {
-            let text: String = pages
-                .pages()
-                .iter()
-                .filter(|page| page.chapter_id == chapter.chapter_id)
-                .map(|page| page.slice(chapter).unwrap())
-                .collect();
-            assert_eq!(text, chapter.text);
-        }
+    let pages = LogicalPages::new(&chapters).unwrap();
+    assert!(pages.pages().len() > 2);
+    for chapter in &chapters {
+        let text: String = pages
+            .pages()
+            .iter()
+            .filter(|page| page.chapter_id == chapter.chapter_id)
+            .map(|page| page.slice(chapter).unwrap())
+            .collect();
+        assert_eq!(text, chapter.text);
     }
 }
 

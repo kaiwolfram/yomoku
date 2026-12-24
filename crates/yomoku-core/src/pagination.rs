@@ -8,37 +8,10 @@ use crate::document::{
     ChapterId, ChapterText, InvalidTextValue, SourceId, TextAnchor, TextOffset, TextRange,
 };
 
-/// Counts non-whitespace Unicode scalars, including punctuation and Latin text.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
-#[repr(C)]
-pub enum PageLength {
-    #[default]
-    Characters250,
-    Characters500,
-    Characters750,
-    Characters1000,
-}
+/// Target count of non-whitespace Unicode scalars, including punctuation and Latin text.
+pub const LOGICAL_PAGE_TARGET: usize = 250;
 
-impl PageLength {
-    pub const ALL: [Self; 4] = [
-        Self::Characters250,
-        Self::Characters500,
-        Self::Characters750,
-        Self::Characters1000,
-    ];
-
-    pub const fn characters(self) -> usize {
-        match self {
-            Self::Characters250 => 250,
-            Self::Characters500 => 500,
-            Self::Characters750 => 750,
-            Self::Characters1000 => 1000,
-        }
-    }
-}
-
-/// Durable reading location; reflow must not replace it with a page's start.
+/// Durable reading location, independent of the page's starting offset.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "facet_typegen", derive(facet::Facet))]
 pub struct ReadingPosition {
@@ -64,37 +37,25 @@ pub struct LogicalPages<'a> {
     layout: PageLayout,
 }
 
-/// Owned page anchors for one canonical chapter sequence and page length.
+/// Owned page anchors for one canonical chapter sequence.
 #[derive(Debug)]
 pub struct PageLayout {
     pages: Vec<TextAnchor>,
     chapter_pages: HashMap<ChapterId, Range<usize>>,
-    length: PageLength,
-}
-
-#[derive(Debug)]
-pub struct Reflow<'a> {
-    pub pages: LogicalPages<'a>,
-    pub position: ReadingPosition,
-    pub page_index: usize,
 }
 
 impl<'a> LogicalPages<'a> {
     /// Input order is authoritative. Only supplied chapters create boundaries;
     /// titles, headings and blank lines never infer additional chapters.
-    pub fn new(chapters: &'a [ChapterText], length: PageLength) -> Result<Self, InvalidTextValue> {
+    pub fn new(chapters: &'a [ChapterText]) -> Result<Self, InvalidTextValue> {
         Ok(Self {
             chapters,
-            layout: PageLayout::new(chapters, length)?,
+            layout: PageLayout::new(chapters)?,
         })
     }
 
     pub fn pages(&self) -> &[TextAnchor] {
         self.layout.pages()
-    }
-
-    pub fn length(&self) -> PageLength {
-        self.layout.length()
     }
 
     pub fn page_at(&self, position: ReadingPosition) -> Result<usize, InvalidTextValue> {
@@ -105,25 +66,10 @@ impl<'a> LogicalPages<'a> {
             .ok_or(InvalidTextValue)?;
         self.layout.page_at(chapter, position)
     }
-
-    pub fn reflow(
-        &self,
-        length: PageLength,
-        position: ReadingPosition,
-    ) -> Result<Reflow<'a>, InvalidTextValue> {
-        self.page_at(position)?;
-        let pages = Self::new(self.chapters, length)?;
-        let page_index = pages.page_at(position)?;
-        Ok(Reflow {
-            pages,
-            position,
-            page_index,
-        })
-    }
 }
 
 impl PageLayout {
-    pub fn new(chapters: &[ChapterText], length: PageLength) -> Result<Self, InvalidTextValue> {
+    pub fn new(chapters: &[ChapterText]) -> Result<Self, InvalidTextValue> {
         let mut chapter_pages = HashMap::new();
         let mut pages = Vec::new();
         for chapter in chapters {
@@ -133,22 +79,17 @@ impl PageLayout {
                 return Err(InvalidTextValue);
             }
             let first = pages.len();
-            paginate_chapter(chapter, length, &mut pages)?;
+            paginate_chapter(chapter, &mut pages)?;
             chapter_pages.insert(chapter.chapter_id, first..pages.len());
         }
         Ok(Self {
             pages,
             chapter_pages,
-            length,
         })
     }
 
     pub fn pages(&self) -> &[TextAnchor] {
         &self.pages
-    }
-
-    pub fn length(&self) -> PageLength {
-        self.length
     }
 
     /// A boundary belongs to the following page; chapter EOF to its final page.
@@ -176,11 +117,9 @@ impl PageLayout {
 
 fn paginate_chapter(
     chapter: &ChapterText,
-    length: PageLength,
     pages: &mut Vec<TextAnchor>,
 ) -> Result<(), InvalidTextValue> {
     let text = &chapter.text;
-    let target = length.characters();
     let first_page = pages.len();
     let mut start = 0;
     let mut line_start = 0;
@@ -188,13 +127,13 @@ fn paginate_chapter(
     for paragraph in text.split_inclusive('\n') {
         let paragraph_count = paragraph.chars().filter(|c| !c.is_whitespace()).count();
         // Prefer the next hard-line paragraph boundary. If that would exceed
-        // twice the preset, use the first following sentence at the threshold.
-        if count + paragraph_count > target * 2 {
+        // twice the target, use the first following sentence at the threshold.
+        if count + paragraph_count > LOGICAL_PAGE_TARGET * 2 {
             let mut chars = paragraph.char_indices().peekable();
             while let Some((index, scalar)) = chars.next() {
                 count += usize::from(!scalar.is_whitespace());
                 let sentence_end = is_sentence_end(scalar, chars.peek().map(|(_, next)| *next));
-                if count >= target && sentence_end {
+                if count >= LOGICAL_PAGE_TARGET && sentence_end {
                     let mut end = line_start + index + scalar.len_utf8();
                     // Keep punctuation runs and closing quotes with the sentence.
                     while let Some(&(index, scalar)) = chars.peek() {
@@ -213,7 +152,7 @@ fn paginate_chapter(
             count += paragraph_count;
         }
         line_start += paragraph.len();
-        if count >= target {
+        if count >= LOGICAL_PAGE_TARGET {
             push_page(chapter, start, line_start, pages)?;
             start = line_start;
             count = 0;

@@ -258,31 +258,17 @@ fn ordered_reader_worker_crosses_chapters_with_original_analysis_time_and_whole_
     assert_eq!(totals(&database.path()), before_previous);
     let reread = complete(&router, 11);
     assert_eq!(reread.reader_analysis, Some(original.analyses[1].analysis));
-    // Reflow preserves an exact later-chapter UTF-8 position, not just page start.
+    // Saving within the later chapter retains the exact UTF-8 position.
     let position = ReadingPosition {
         offset: TextOffset::at(&original.document.chapters[1].text, "猫 ".len()).unwrap(),
         ..second.position
     };
     let saved = dispatch(&router, Event::SaveReadingPosition(position));
-    let progress = saved.documents[0].progress_percent;
-    router.update(Event::OpenSettings, |_| {});
-    for length in [
-        yomoku_core::pagination::PageLength::Characters500,
-        yomoku_core::pagination::PageLength::Characters750,
-        yomoku_core::pagination::PageLength::Characters1000,
-        yomoku_core::pagination::PageLength::Characters250,
-    ] {
-        let reflowed = dispatch(&router, Event::SetPageLength(length));
-        assert_eq!(reflowed.reader.as_ref().unwrap().position, position);
-        assert_eq!(reflowed.reader.as_ref().unwrap().total_pages, 2);
-        assert!(reflowed.reader.as_ref().unwrap().images.is_empty());
-        assert_eq!(
-            reflowed.reader_analysis,
-            Some(original.analyses[1].analysis)
-        );
-        assert_eq!(reflowed.documents[0].progress_percent, progress);
-    }
-    router.update(Event::CloseSettings, |_| {});
+    let saved_page = saved.reader.as_ref().unwrap();
+    assert_eq!(saved_page.position, position);
+    assert_eq!(saved_page.total_pages, 2);
+    assert!(saved_page.images.is_empty());
+    assert_eq!(saved.reader_analysis, Some(original.analyses[1].analysis));
     let second_key = ReaderTokenKey {
         document_id: id,
         page: second.anchor,

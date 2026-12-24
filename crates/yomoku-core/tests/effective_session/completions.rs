@@ -7,7 +7,7 @@ use yomoku_core::{
     effective_reader::EffectivePageCompletion,
     effective_session::{EffectiveCompletionProgress as Progress, EffectiveCompletionRequest},
     effective_storage::{EffectiveStorageOperation as Op, EffectiveStorageResult as Output},
-    pagination::{PageLength, ReadingPosition},
+    pagination::ReadingPosition,
     storage::DocumentError,
 };
 
@@ -58,7 +58,6 @@ impl Fixture {
                 chapter_id: chapter.chapter_id,
                 range: range(0, chapter.text.len()),
             },
-            page_length: PageLength::default(),
             departing_position: ReadingPosition {
                 source_id: chapter.source_id,
                 chapter_id: chapter.chapter_id,
@@ -115,7 +114,6 @@ impl Fixture {
                     command_id: id.try_into().unwrap(),
                     document_id: intent.document_id,
                     page: intent.page,
-                    page_length: intent.page_length,
                     departing_position: intent.departing_position,
                     completed_at_unix_ms: intent.completed_at_unix_ms,
                 })
@@ -273,13 +271,12 @@ fn wrong_stage_or_changed_reservation_cannot_replace_the_accepted_command() {
         ),
         Some(Progress::Failed(DocumentError::InvalidDocument))
     );
-    for field in 0..5 {
+    for field in 0..4 {
         let mut intent = fixture.intent;
         match field {
             0 => intent.document_id = 99.try_into().unwrap(),
-            1 => intent.page_length = PageLength::Characters500,
-            2 => intent.completed_at_unix_ms += 1,
-            3 => intent.departing_position.offset = 3.try_into().unwrap(),
+            1 => intent.completed_at_unix_ms += 1,
+            2 => intent.departing_position.offset = 3.try_into().unwrap(),
             _ => intent.page.range.start = 3.try_into().unwrap(),
         }
         let retry = session.dispatch_completion().unwrap();
