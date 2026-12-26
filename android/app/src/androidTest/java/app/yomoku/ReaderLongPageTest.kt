@@ -104,7 +104,7 @@ class ReaderLongPageTest {
                 .fetchSemanticsNodes()
                 .map { node ->
                     val layouts = mutableListOf<TextLayoutResult>()
-                    node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+                    assertTrue(node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts))
                     layouts.single()
                 }
         if (split) assertTrue(blocks.size > 3) else assertEquals(1, blocks.size)

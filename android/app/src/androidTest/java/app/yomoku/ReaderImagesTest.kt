@@ -5,7 +5,6 @@ import android.app.Instrumentation.ActivityResult
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -56,10 +55,9 @@ class ReaderImagesTest {
     private fun tapWord(word: String) {
         val node = compose.onNode(textNodes and hasText(word, substring = true)).performScrollTo()
         val text = node.fetchSemanticsNode().config[SemanticsProperties.Text].single()
-        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
-        assertEquals(readerFontFamily, layouts.single().layoutInput.style.fontFamily)
-        val bounds = layouts.single().getBoundingBox(text.text.indexOf(word))
+        val layout = node.textLayoutResult()
+        assertEquals(readerFontFamily, layout.layoutInput.style.fontFamily)
+        val bounds = layout.getBoundingBox(text.text.indexOf(word))
         node.performTouchInput { click(bounds.center) }
     }
 

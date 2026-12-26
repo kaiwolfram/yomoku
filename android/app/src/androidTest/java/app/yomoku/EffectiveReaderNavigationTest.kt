@@ -389,14 +389,9 @@ class EffectiveReaderNavigationTest {
         frame.value =
             frame.value.copy(reader = frame.value.reader!!.copy(title = "長い本の題名".repeat(30)))
         show()
-        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        compose.onNodeWithTag("screen_title").performSemanticsAction(
-            SemanticsActions.GetTextLayoutResult
-        ) {
-            it(layouts)
-        }
-        assertEquals(1, layouts.single().lineCount)
-        assertTrue(layouts.single().isLineEllipsized(0))
+        val layout = compose.onNodeWithTag("screen_title").textLayoutResult()
+        assertEquals(1, layout.lineCount)
+        assertTrue(layout.isLineEllipsized(0))
         fun checkCounter() {
             compose.onNodeWithTag("page_counter").performScrollTo()
             val reader = compose.onNodeWithTag("reader_scroll").fetchSemanticsNode().boundsInRoot

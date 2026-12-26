@@ -25,7 +25,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -96,9 +95,7 @@ class ReaderTouchTest {
                 spacing.value = if (columnWidth == 216) 2f else 1.5f
             }
             val node = compose.onNodeWithTag("touch_text")
-            val layouts = mutableListOf<TextLayoutResult>()
-            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            val layout = layouts.single()
+            val layout = node.textLayoutResult()
             sawWrappedWord =
                 sawWrappedWord ||
                     layout.getLineForOffset(tokens[1].start) !=
@@ -128,12 +125,6 @@ class ReaderTouchTest {
             }
         }
         assertTrue("fixture must exercise both fragments of a wrapped word", sawWrappedWord)
-    }
-
-    private fun layout(node: SemanticsNodeInteraction): TextLayoutResult {
-        val results = mutableListOf<TextLayoutResult>()
-        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-        return results.single()
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -186,7 +177,7 @@ class ReaderTouchTest {
             }
         }
         val node = compose.onNodeWithTag("touch_text")
-        val result = layout(node)
+        val result = node.textLayoutResult()
         for (offset in listOf(0, 2, 4, 8, source.indexOf("猫"))) {
             val before = taps.size
             node.performTouchInput { click(result.getBoundingBox(offset).center) }
@@ -209,12 +200,12 @@ class ReaderTouchTest {
         // Invoke the generated link node's accessibility action directly.
         val links = compose.onAllNodes(hasClickAction(), useUnmergedTree = true)
         assertEquals(3, links.fetchSemanticsNodes().size)
-        links[0].performSemanticsAction(SemanticsActions.OnClick) { it() }
+        links[0].performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
         assertEquals("𠮷か\u3099😀", taps.last())
-        links[2].performSemanticsAction(SemanticsActions.OnClick) { it() }
+        links[2].performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
         assertEquals("website", taps.last())
         compose.runOnIdle { inputModeManager.requestInputMode(InputMode.Keyboard) }
-        links[1].performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        links[1].performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         links[1].assertIsFocused()
         links[1].performKeyInput { pressKey(Key.Enter) }
         compose.waitForIdle()
@@ -260,7 +251,7 @@ class ReaderTouchTest {
             }
         }
         val node = compose.onNodeWithTag("touch_text")
-        val point = layout(node).getBoundingBox(0).center
+        val point = node.textLayoutResult().getBoundingBox(0).center
         node.performTouchInput {
             down(point)
             moveTo(point + Offset(100f, 0f))

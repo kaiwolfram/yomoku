@@ -96,7 +96,7 @@ class EffectiveReaderPerformanceTest {
         iterations: Int,
         action: () -> Sample,
     ) {
-        action() // One warmup, excluded from the distribution.
+        val _ = action() // One warmup, excluded from the distribution.
         report(fixture, phase, metric, List(iterations) { action() })
     }
 

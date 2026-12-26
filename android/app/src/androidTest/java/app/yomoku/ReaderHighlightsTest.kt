@@ -18,10 +18,8 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.yomoku.shared.*
@@ -99,9 +97,7 @@ class ReaderHighlightsTest {
                 night.value = dark
             }
             val node = compose.onNodeWithTag("highlight_text")
-            val layouts = mutableListOf<TextLayoutResult>()
-            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            val layout = layouts.single()
+            val layout = node.textLayoutResult()
             assertEquals(text, layout.layoutInput.text.text)
             val first = readerTextFragmentRects(layout, 0, 1, inset).single()
             val second = readerTextFragmentRects(layout, 1, 2, inset).single()

@@ -173,7 +173,9 @@ class FeedbackScreenTest {
 
         compose.runOnIdle { status.value = FeedbackStatus.DELIVERYFAILED }
         val message = compose.onNodeWithTag("feedback_message")
-        message.performScrollTo().performSemanticsAction(SemanticsActions.PasteText) { it() }
+        message.performScrollTo().performSemanticsAction(SemanticsActions.PasteText) {
+            assertTrue(it())
+        }
         message.assertTextContains("Details")
         compose
             .onNodeWithText("Edit exceeds the 2048 character limit. Previous text kept.")

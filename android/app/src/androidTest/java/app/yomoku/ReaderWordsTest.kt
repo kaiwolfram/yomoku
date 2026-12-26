@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
@@ -113,9 +112,8 @@ class ReaderWordsTest {
                     it.token.surface == surface
                 }[occurrence]
         val node = compose.onNodeWithTag("reader_text").performScrollTo()
-        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
-        val box = layouts.single().getBoundingBox(span.start)
+        val layout = node.textLayoutResult()
+        val box = layout.getBoundingBox(span.start)
         node.performTouchInput { click(Offset(box.center.x, box.center.y)) }
         compose.onNodeWithTag("reader_word_panel").assertIsDisplayed()
         val wide = compose.activity.resources.configuration.screenWidthDp >= 600

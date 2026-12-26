@@ -209,8 +209,8 @@ class ReaderNavigationTest {
                     .action!!
             // Two callbacks from the same rendered button before asynchronous storage returns.
             compose.runOnUiThread {
-                next()
-                next()
+                assertTrue(next())
+                assertTrue(next())
             }
             awaitReady()
             assertEquals(2UL, core().view.reader!!.pageNumber)
@@ -368,8 +368,8 @@ class ReaderNavigationTest {
                         .config[SemanticsActions.OnClick]
                         .action!!
                 compose.runOnUiThread {
-                    finish()
-                    finish()
+                    assertTrue(finish())
+                    assertTrue(finish())
                 }
                 compose.waitUntil(30_000) {
                     !core().view.storageBusy && core().view.documentError != null

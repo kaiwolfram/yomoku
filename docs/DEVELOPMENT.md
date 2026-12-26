@@ -14,8 +14,8 @@ The locked Rust graph has been tested with Rust 1.100.0; this is not a minimum
 supported-version declaration. Install dependencies once before offline checks.
 The Android build uses Gradle 9.9.4, AGP 9.5.3, Compose BOM 2026.09.00
 (UI 1.12.1) and Lifecycle 2.11.0. compileSdk and targetSdk are 37;
-Java/Kotlin bytecode targets 17. Kotlin/Compose compiler remains
-2.4.21. This Gradle/AGP pair exceeds JetBrains' fully tested range; verify the
+Java/Kotlin bytecode targets 17. Kotlin/Compose compiler version is
+2.5.0. This Gradle/AGP pair exceeds JetBrains' fully tested range; verify the
 local build and instrumentation when changing any of these pins. See
 [AGP compatibility](https://developer.android.com/build/releases/agp-9-5-0-release-notes),
 [Kotlin compatibility](https://kotlinlang.org/docs/gradle-configure-project.html),
@@ -91,7 +91,7 @@ java -jar .local/ktfmt-0.64.jar --kotlinlang-style tests/kotlin
 
 ## Kotlin/JNI host verification
 
-Install Kotlin CLI 2.4.21 under `.local/kotlin-2.4.21/kotlinc`, or set
+Install Kotlin CLI 2.5.0 under `.local/kotlin-2.5.0/kotlinc`, or set
 `KOTLINC_BIN`. Set `JAVA_BIN`/`JNI_INCLUDE_DIR` if the selected JDK differs.
 `BOLTFFI_BIN` defaults to `.local/bin/boltffi`. Prepared Full and word dictionaries
 are required; `YOMOKU_SUDACHI_DICTIONARY` and `YOMOKU_WORD_DICTIONARY` override paths.

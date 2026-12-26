@@ -73,7 +73,7 @@ class StatisticsScreenTest {
         compose.onNodeWithTag("statistics_scroll").performSemanticsAction(
             SemanticsActions.ScrollBy
         ) {
-            it(0f, 12f)
+            assertTrue(it(0f, 12f))
         }
         compose.waitForIdle()
         fun vertical() =

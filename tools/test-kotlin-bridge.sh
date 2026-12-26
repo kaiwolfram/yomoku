@@ -19,7 +19,7 @@ if [[ ! -f "$YOMOKU_WORD_DICTIONARY" ]]; then
 fi
 
 boltffi_bin="${BOLTFFI_BIN:-$repo_dir/.local/bin/boltffi}"
-kotlinc_bin="${KOTLINC_BIN:-$repo_dir/.local/kotlin-2.4.21/kotlinc/bin/kotlinc}"
+kotlinc_bin="${KOTLINC_BIN:-$repo_dir/.local/kotlin-2.5.0/kotlinc/bin/kotlinc}"
 java_bin="${JAVA_BIN:-java}"
 jni_include_dir="${JNI_INCLUDE_DIR:-${JAVA_HOME:-$repo_dir/.local/jni-25}/include}"
 

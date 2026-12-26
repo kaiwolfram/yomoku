@@ -3,10 +3,8 @@ package app.yomoku
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
@@ -98,15 +96,10 @@ class ReaderTypographyTest {
             compose.waitUntil(30_000) {
                 !core().view.storageBusy && core().view.effectiveReaderTokens != null
             }
-            val layouts = mutableListOf<TextLayoutResult>()
-            compose
-                .onNodeWithTag("reader_text")
-                .fetchSemanticsNode()
-                .config[SemanticsActions.GetTextLayoutResult]
-                .action!!(layouts)
-            assertEquals(text, layouts.single().layoutInput.text.text)
-            assertEquals(readerFontFamily, layouts.single().layoutInput.style.fontFamily)
-            assertFalse(layouts.single().didOverflowWidth)
+            val layout = compose.onNodeWithTag("reader_text").textLayoutResult()
+            assertEquals(text, layout.layoutInput.text.text)
+            assertEquals(readerFontFamily, layout.layoutInput.style.fontFamily)
+            assertFalse(layout.didOverflowWidth)
         }
         checkReaderFont()
         val page = core().view.reader!!

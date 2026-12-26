@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Instrumentation.ActivityResult
 import android.content.Intent
 import android.content.IntentFilter
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -43,10 +42,9 @@ class ReaderFormattingTest {
 
     private fun tap(text: String) {
         val node = compose.onNodeWithTag("reader_text").performScrollTo()
-        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
-        assertEquals(readerFontFamily, layouts.single().layoutInput.style.fontFamily)
-        val box = layouts.single().getBoundingBox(annotated().text.indexOf(text))
+        val layout = node.textLayoutResult()
+        assertEquals(readerFontFamily, layout.layoutInput.style.fontFamily)
+        val box = layout.getBoundingBox(annotated().text.indexOf(text))
         node.performTouchInput { click(box.center) }
         compose.waitForIdle()
     }

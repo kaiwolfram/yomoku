@@ -824,7 +824,9 @@ class AnkiProviderReaderTest {
             f.enableNoteInsertion()
             val insert = f.provider.insertReplacement!!
             f.provider.insertReplacement = { uri, values ->
-                if (committed) insert(uri, values)
+                if (committed) {
+                    val _ = insert(uri, values)
+                }
                 when (failure) {
                     0 -> null
                     1 -> throw IllegalStateException("transport lost")
@@ -863,7 +865,7 @@ class AnkiProviderReaderTest {
                 f.enableNoteInsertion()
                 val insert = f.provider.insertReplacement!!
                 f.provider.insertReplacement = { uri, values ->
-                    insert(uri, values)
+                    val _ = insert(uri, values)
                     Uri.parse(response)
                 }
                 val result = f.inserter.insert(f.noteRequest()) as AnkiNoteInsertionResult.Uncertain
@@ -883,7 +885,7 @@ class AnkiProviderReaderTest {
             val before = f.provider.rows().single()
             val insert = f.provider.insertReplacement!!
             f.provider.insertReplacement = { uri, values ->
-                insert(uri, values)
+                val _ = insert(uri, values)
                 Uri.parse("content://${AnkiProviderReader.AUTHORITY}/notes/8")
             }
             val result = f.inserter.insert(f.noteRequest()) as AnkiNoteInsertionResult.Uncertain
@@ -953,7 +955,9 @@ class AnkiProviderReaderTest {
             f.enableNoteInsertion()
             val update = f.provider.updateReplacement!!
             f.provider.updateReplacement = { uri, values ->
-                if (committed) update(uri, values)
+                if (committed) {
+                    val _ = update(uri, values)
+                }
                 when (failure) {
                     0 -> 0
                     1 -> 2
@@ -978,7 +982,9 @@ class AnkiProviderReaderTest {
             f.enableNoteInsertion()
             val update = f.provider.updateReplacement!!
             f.provider.updateReplacement = { uri, values ->
-                if (failure != 0) update(uri, values)
+                if (failure != 0) {
+                    val _ = update(uri, values)
+                }
                 when (failure) {
                     1 -> f.provider.database.execSQL("UPDATE notes SET flds = 'edited'")
                     2 -> f.provider.database.execSQL("DELETE FROM cards")
@@ -1228,7 +1234,7 @@ class AnkiProviderReaderTest {
             f.enableCreation()
             val insert = f.provider.insertReplacement!!
             f.provider.insertReplacement = { uri, values ->
-                insert(uri, values)
+                val _ = insert(uri, values)
                 when (mode) {
                     0 -> null
                     1 -> throw android.os.DeadObjectException()
@@ -1277,7 +1283,7 @@ class AnkiProviderReaderTest {
                     0 -> 0
                     1 -> -1
                     else -> {
-                        update(uri, values)
+                        val _ = update(uri, values)
                         if (mode == 2) throw android.os.DeadObjectException()
                         throw SecurityException("permission lost after update")
                     }
@@ -1297,7 +1303,9 @@ class AnkiProviderReaderTest {
             f.enableCreation()
             val update = f.provider.updateReplacement!!
             f.provider.updateReplacement = { uri, values ->
-                if (mode != 0) update(uri, values)
+                if (mode != 0) {
+                    val _ = update(uri, values)
+                }
                 when (mode) {
                     1 -> f.provider.models[Long.MAX_VALUE]!![1] = "Provider renamed model"
                     2 -> f.provider.templates[Long.MAX_VALUE]!![0][5] = "browser override"
@@ -2087,7 +2095,9 @@ class AnkiProviderReaderTest {
                         { f.creator.create(f.layout) },
                     )
                 operations.forEach { operation ->
-                    assertThrows(IllegalStateException::class.java) { operation() }
+                    assertThrows(IllegalStateException::class.java) {
+                        val _ = operation()
+                    }
                 }
             }
             assertEquals(0, f.provider.queries)

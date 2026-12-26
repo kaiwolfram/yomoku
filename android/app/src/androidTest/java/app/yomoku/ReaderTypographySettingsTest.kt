@@ -1,7 +1,6 @@
 package app.yomoku
 
 import android.database.sqlite.SQLiteDatabase
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -55,15 +54,8 @@ class ReaderTypographySettingsTest {
         awaitSaved()
     }
 
-    private fun layout(tag: String): TextLayoutResult {
-        val result = mutableListOf<TextLayoutResult>()
-        compose
-            .onNodeWithTag(tag)
-            .fetchSemanticsNode()
-            .config[SemanticsActions.GetTextLayoutResult]
-            .action!!(result)
-        return result.single()
-    }
+    private fun layout(tag: String): TextLayoutResult =
+        compose.onNodeWithTag(tag).textLayoutResult()
 
     private fun readerLayouts(): List<TextLayoutResult> =
         compose

@@ -65,7 +65,10 @@ internal class ManualBackups(
         get() = state is BackupState.Running
 
     init {
-        scope.launch(Dispatchers.IO) { runCatching { BackupStaging.prepare(stagingRoot) } }
+        scope.launch(Dispatchers.IO) {
+            // Startup cleanup is best effort. Each backup retries preparation and reports failures.
+            val _ = runCatching { BackupStaging.prepare(stagingRoot) }
+        }
     }
 
     fun begin(operation: BackupOperation): Boolean {

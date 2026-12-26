@@ -3,10 +3,8 @@ package app.yomoku
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import app.yomoku.shared.*
 import org.junit.Assert.assertEquals
@@ -86,11 +84,6 @@ internal fun assertCopiedWord(compose: ComposeTestRule, context: Context, expect
 }
 
 internal fun assertWrappedWordHeader(compose: ComposeTestRule) {
-    val layouts = mutableListOf<TextLayoutResult>()
-    compose.onNodeWithTag("word_surface", useUnmergedTree = true).performSemanticsAction(
-        SemanticsActions.GetTextLayoutResult
-    ) {
-        it(layouts)
-    }
-    assertTrue(layouts.single().lineCount > 1)
+    val layout = compose.onNodeWithTag("word_surface", useUnmergedTree = true).textLayoutResult()
+    assertTrue(layout.lineCount > 1)
 }
