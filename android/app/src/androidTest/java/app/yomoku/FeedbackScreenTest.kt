@@ -54,7 +54,9 @@ class FeedbackScreenTest {
         compose.waitUntil(10_000) {
             compose.runOnUiThread { ViewCompat.getRootWindowInsets(decor)?.isVisible(ime) == true }
         }
-        val send = compose.onNodeWithTag("feedback_send").performScrollTo().assertIsDisplayed()
+        val send = compose.onNodeWithTag("feedback_send")
+        // The IME can report visibility before its inset animation finishes.
+        compose.waitUntil(10_000) { send.performScrollTo().isDisplayed() }
         val bounds = send.fetchSemanticsNode()
         val imeTop = compose.runOnUiThread {
             decor.height - checkNotNull(ViewCompat.getRootWindowInsets(decor)).getInsets(ime).bottom
@@ -80,6 +82,8 @@ class FeedbackScreenTest {
         title.assertTextContains(titleAtLimit)
         title.performTextInput("a")
         title.assertTextContains(titleAtLimit)
+        // Replaying the accepted text must not dismiss the rejection notice.
+        title.performTextReplacement(titleAtLimit)
         compose
             .onNodeWithText("Edit exceeds the 256 character limit. Previous text kept.")
             .assertExists()
@@ -91,6 +95,7 @@ class FeedbackScreenTest {
         message.assertTextContains(messageAtLimit)
         message.performTextInput("a")
         message.assertTextContains(messageAtLimit)
+        message.performTextReplacement(messageAtLimit)
         compose
             .onNodeWithText("Edit exceeds the 2048 character limit. Previous text kept.")
             .assertExists()

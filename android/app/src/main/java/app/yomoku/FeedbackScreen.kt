@@ -111,6 +111,8 @@ internal fun FeedbackScreen(status: FeedbackStatus, dispatch: (Event) -> Unit) {
         OutlinedTextField(
             value = title,
             onValueChange = { value ->
+                // Compose can echo the unchanged text after we reject an edit.
+                if (value == title) return@OutlinedTextField
                 titleTooLong = value.exceedsCharacterLimit(MAX_FEEDBACK_TITLE_CHARACTERS)
                 if (!titleTooLong) {
                     title = value.replace('\n', ' ').replace('\r', ' ')
@@ -127,6 +129,7 @@ internal fun FeedbackScreen(status: FeedbackStatus, dispatch: (Event) -> Unit) {
         OutlinedTextField(
             value = body,
             onValueChange = { value ->
+                if (value == body) return@OutlinedTextField
                 bodyTooLong = value.exceedsCharacterLimit(MAX_FEEDBACK_BODY_CHARACTERS)
                 if (!bodyTooLong) {
                     body = value
