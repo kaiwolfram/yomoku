@@ -25,7 +25,7 @@ and the [Gradle 9.9.1 security fix](https://github.com/gradle/gradle/security/ad
 ```sh
 cargo fetch --locked
 rustup target add aarch64-linux-android x86_64-linux-android
-cargo install boltffi_cli --version 0.32.1 --locked --root .local
+cargo install boltffi_cli --version 0.33.1 --locked --root .local
 python3 tools/prepare-sudachi.py
 # Offline alternative: tools/prepare-sudachi.py --archive /path/to/pinned-full.zip
 python3 tools/prepare-dictionaries.py --sources .local/dictionaries/upstream
@@ -73,7 +73,7 @@ diff -r target/generated/kotlin target/generated/kotlin-repeat
 ```
 
 Generated Kotlin stays under ignored `target/`. Crux codecs use Facet; BoltFFI
-0.32.1 supplies JNI ownership/platform entry points. Regenerate payloads and
+0.33.1 supplies JNI ownership/platform entry points. Regenerate payloads and
 Unicode fixtures whenever Rust interfaces change. ReaderDocument codecs remain
 explicitly registered for standalone Unicode fixtures, not the live render view.
 

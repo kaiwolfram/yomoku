@@ -40,7 +40,7 @@ export ANDROID_HOME="$HOME/Android/Sdk"
 
 rustup target add aarch64-linux-android x86_64-linux-android
 cargo fetch --locked
-cargo install boltffi_cli --version 0.32.1 --locked --root .local
+cargo install boltffi_cli --version 0.33.1 --locked --root .local
 python3 tools/prepare-sudachi.py
 python3 tools/prepare-dictionaries.py --sources .local/dictionaries/upstream
 ```
