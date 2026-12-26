@@ -26,7 +26,7 @@ Run these commands from the repository root.
 ### Prepare the toolchain and dictionaries
 
 Use JDK 17, Rust with Cargo, a C compiler, Git, `rg`, and `flock`. Install Android
-SDK Platform 37.0, Build Tools 36.0.0, Platform-Tools, and NDK 30.0.16248370.
+SDK Platform 37.1, Build Tools 36.0.0, Platform-Tools, and NDK 30.0.16248370.
 
 Use Python 3.14.8 with SQLite 3.51.2 to reproduce the Android dictionary bundle.
 Place the pinned 2026-10-25 `JMdict_e.gz` and `JMnedict.xml.gz` files in

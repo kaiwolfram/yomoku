@@ -7,16 +7,17 @@ CSV measurements in this directory retain their original measurement context.
 ## Tools and assets
 
 Use Fedora-compatible tooling: Rust/Cargo with rustfmt/Clippy, a C compiler and
-Python 3.11+; Android additionally needs JDK 17, SDK platform 37.0, build tools
+Python 3.11+; Android additionally needs JDK 17, SDK platform 37.1, build tools
 36.0.0, platform-tools and NDK **30.0.16248370**. Gradle is pinned by the wrapper;
 Android/Kotlin dependency versions are in `android/gradle/libs.versions.toml`.
 The locked Rust graph has been tested with Rust 1.100.0; this is not a minimum
 supported-version declaration. Install dependencies once before offline checks.
-The Android build uses Gradle 9.9.4, AGP 9.5.3, Compose BOM 2026.09.00
-(UI 1.12.1) and Lifecycle 2.11.0. compileSdk and targetSdk are 37;
-Java/Kotlin bytecode targets 17. Kotlin/Compose compiler version is
-2.5.0. This Gradle/AGP pair exceeds JetBrains' fully tested range; verify the
-local build and instrumentation when changing any of these pins. See
+The Android build uses Gradle 9.9.4, AGP 9.5.3 and Kotlin 2.5.0 with the matching
+Compose compiler. Java and Kotlin target JVM 17. The app uses Compose BOM
+2026.12.00 (UI 1.13.1), Activity 1.13.1 and Lifecycle 2.11.1. Compose UI requires
+compileSdk 37.1. The app targets API 37 and supports API 29 and later.
+This Gradle/AGP pair exceeds JetBrains' fully tested range. Verify the local
+build and instrumentation when changing any of these pins. See
 [AGP compatibility](https://developer.android.com/build/releases/agp-9-5-0-release-notes),
 [Kotlin compatibility](https://kotlinlang.org/docs/gradle-configure-project.html),
 [Compose BOM mapping](https://developer.android.com/develop/ui/compose/bom/bom-mapping)

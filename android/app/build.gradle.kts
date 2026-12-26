@@ -87,7 +87,7 @@ val buildSudachiAppProbe =
 
 android {
     namespace = "app.yomoku"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     buildToolsVersion = "36.0.0"
     // Must match crates/yomoku-ffi/boltffi.toml; also used by AGP's native tooling.
     ndkVersion = "30.0.16248370"
