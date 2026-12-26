@@ -239,17 +239,16 @@ class ReaderWordsTest {
                     .onNodeWithTag("word_encountered")
                     .assertTextEquals(
                         seenHistory(
-                            savedEncounters.toULong(),
+                            (savedEncounters + 1).toULong(),
                             core().view.effectiveReaderWord!!.details!!.lastSeenUnixMs,
                         )
                     )
             }
             tapSurface("猫", occurrence = 1)
-            val secondCount = savedEncounters + 1
-            val unit = if (secondCount == 1L) "time" else "times"
+            assertEquals(savedEncounters, count(db, encountersSql))
             compose
                 .onNodeWithTag("word_encountered")
-                .assertTextEquals("Seen $secondCount $unit · just now")
+                .assertTextEquals("Seen ${savedEncounters + 2} times · just now")
             compose.onNodeWithTag("word_status_NEW").performClick()
             compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
             tapSurface("猫")
