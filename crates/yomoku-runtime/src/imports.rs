@@ -168,27 +168,36 @@ impl Imports {
         context: Option<&DictionaryPartContext>,
     ) {
         candidates.rank_word_frequency();
-        let Some(base) = candidates
-            .dictionary_form
-            .clone()
-            .filter(|base| base != &candidates.surface && candidates.words.len() > 1)
-        else {
+        let Some(base) = candidates.verb_base_to_check().map(str::to_owned) else {
             return;
         };
-        if self.analyzer.is_none() {
-            self.analyzer = (self.loader)().ok();
-        }
         let (text, range) = match context {
             Some(part) => (part.surface.as_str(), Some(part.range)),
             None => (candidates.surface.as_str(), None),
         };
-        if self
-            .analyzer
-            .as_mut()
-            .is_some_and(|analyzer| analyzer.is_inflected_verb(text, range, &base))
-        {
+        if self.check_verb(text, range, &base).unwrap_or(false) {
             candidates.prefer_verb_base(&base);
         }
+    }
+
+    pub(crate) fn analyzer_ready(&self) -> bool {
+        self.analyzer.is_some()
+    }
+
+    pub(crate) fn check_verb(
+        &mut self,
+        text: &str,
+        range: Option<TextRange>,
+        base: &str,
+    ) -> Result<bool, DocumentError> {
+        if self.analyzer.is_none() {
+            self.analyzer = Some((self.loader)()?);
+        }
+        Ok(self
+            .analyzer
+            .as_mut()
+            .expect("loaded analyzer")
+            .is_inflected_verb(text, range, base))
     }
 
     /// Analyze a temporary chapter only; never publish its synthetic identity or persist analyses.

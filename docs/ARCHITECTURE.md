@@ -19,7 +19,11 @@ both dictionary loaders; imports always analyze atomically. There is no text-onl
 fallback or alternative reader constructor. Full and word dictionaries load lazily
 on the worker. New imports validate and deduplicate before loading both assets,
 before the write transaction. Android verifies immutable bundled assets before providing them.
-Lifecycle background events release Full after queued work, without eager reload.
+The Android publisher can verify the word/name index on an I/O dispatcher once
+a foreground reader page has tappable words. The first worker request shares that
+verification and consumes its result. A failed preparation and subsequent index
+reopens use normal verification. Only the FIFO opens SQLite. Lifecycle background
+events release Full after queued work, without eager reload.
 
 ## Production reader
 
@@ -67,8 +71,13 @@ chapter text directly rather than a whole-document snapshot.
 
 The core and storage retain page anchors for the open document using the fixed 250-character target.
 Storage shares the active chapter's validated Mode C segmentation across page,
-word and completion operations, and loads its A/B snapshots on the first word
-lookup. Ordered spans bound token projection to the visible page or selected
+word and completion operations. After saving the marker, the worker reads live
+word data and frequency-ranked definitions. A multi-character tap without cached
+A/B snapshots, or a verb ranking that needs a cold analyzer, publishes definitions
+before a second FIFO request. That request revalidates the selection and returns
+parts and the verb preference only. Both stages share a sheet revision. A failed
+second stage retains the definitions for explicit retry. Warm lookups finish in
+one request. Ordered spans bound token projection to the visible page or selected
 word. Status and encounters are read from the current database transaction.
 
 Storage validates the document after canonical content writes and invalidates

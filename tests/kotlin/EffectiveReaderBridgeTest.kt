@@ -58,7 +58,7 @@ internal fun verifyEffectiveReaderBridge() {
                 EffectiveReaderSelection(snapshot.identity, snapshot.tokens.first().segmentIndex)
             val word =
                 checkNotNull(
-                    dispatch(bridge, Event.LoadEffectiveReaderWord(selection))
+                    dispatch(bridge, Event.LoadEffectiveReaderWord(selection), count = 2)
                         .effectiveReaderWord
                         ?.details
                 )

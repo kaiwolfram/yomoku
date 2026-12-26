@@ -38,7 +38,7 @@ internal fun verifyReaderWordBridge() {
             NativeBridge(database.path, listener, provider).use { bridge ->
                 dispatch(bridge, Event.RefreshLibrary)
                 check(provider.wordCalls.get() == 0)
-                dispatch(bridge, Event.CreatePaste("東京 東京 食べた")).documents.single().documentId
+                dispatch(bridge, Event.CreatePaste("東京 東京 食べた 猫")).documents.single().documentId
             }
         val savedMarker =
             NativeBridge(database.path, listener, provider).use { bridge ->
@@ -63,8 +63,32 @@ internal fun verifyReaderWordBridge() {
                 check(failed.documentError == null)
                 check(failed.readerWordMarker == token.anchor)
                 provider.failWords = false
+                provider.fail = true
+                val callsBefore = provider.calls.get()
+                val single = tokens.tokens.single { it.surface == "猫" }
+                val cat =
+                    dispatch(
+                        bridge,
+                        Event.LoadEffectiveReaderWord(
+                            EffectiveReaderSelection(tokens.identity, single.segmentIndex)
+                        ),
+                    )
+                check(cat.effectiveReaderWord?.details?.lookup?.parts?.isEmpty() == true)
+                check(provider.calls.get() == callsBefore)
+                val partial = dispatch(bridge, Event.LoadEffectiveReaderWord(selection), count = 2)
+                val retained = checkNotNull(partial.effectiveReaderWord?.details)
+                check(
+                    partial.effectiveReaderWord.error != null &&
+                        retained.candidates.words.isNotEmpty()
+                )
+                check(provider.calls.get() == callsBefore + 1)
+                provider.fail = false
                 val loaded = dispatch(bridge, Event.LoadEffectiveReaderWord(selection))
                 val word = checkNotNull(loaded.effectiveReaderWord?.details)
+                check(
+                    word.lookup.frameId == retained.lookup.frameId &&
+                        word.candidates == retained.candidates
+                )
                 check(
                     loaded.effectiveReaderWord.selection == selection &&
                         loaded.effectiveReaderWord.error == null
@@ -151,6 +175,7 @@ internal fun verifyReaderWordBridge() {
                                 Event.LoadEffectiveReaderWord(
                                     EffectiveReaderSelection(tokens.identity, token.segmentIndex)
                                 ),
+                                count = if (index == 1) 2 else 1,
                             )
                             .effectiveReaderWord
                             ?.details
@@ -178,7 +203,7 @@ internal fun verifyReaderWordBridge() {
                 EffectiveReaderSelection(tokens.identity, tokens.tokens.single().segmentIndex)
             val missing =
                 checkNotNull(
-                    dispatch(bridge, Event.LoadEffectiveReaderWord(selection))
+                    dispatch(bridge, Event.LoadEffectiveReaderWord(selection), count = 2)
                         .effectiveReaderWord
                         ?.details
                 )

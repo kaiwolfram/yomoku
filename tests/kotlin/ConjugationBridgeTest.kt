@@ -49,6 +49,7 @@ internal fun verifyConjugationBridge() {
         bridge: NativeBridge,
         page: EffectiveReaderPage,
         surface: String = "食べました",
+        cold: Boolean = true,
     ): EffectiveWordDetails {
         val token = page.tokens.first { it.surface == surface }
         return checkNotNull(
@@ -57,6 +58,7 @@ internal fun verifyConjugationBridge() {
                     Event.LoadEffectiveReaderWord(
                         EffectiveReaderSelection(page.identity, token.segmentIndex)
                     ),
+                    count = if (cold) 2 else 1,
                 )
                 .effectiveReaderWord
                 ?.details
@@ -105,7 +107,7 @@ internal fun verifyConjugationBridge() {
                         it.vocabulary.status == VocabularyStatus.LEARNING
                 }
             )
-            check(word(bridge, second).encountered == 2UL)
+            check(word(bridge, second, cold = false).encountered == 2UL)
             dispatch(
                 bridge,
                 Event.CompleteEffectiveReaderPage(

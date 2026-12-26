@@ -36,7 +36,7 @@ private constructor(
         }
     }
 
-    var activityVisible = false
+    var activityVisible by mutableStateOf(false)
         private set
 
     private var ankiLauncher: ((Intent) -> Unit)? = null
@@ -50,6 +50,9 @@ private constructor(
     private var appSession by mutableStateOf(createSession(application))
     val session: CoreSession
         get() = appSession.core
+
+    val dictionary: ReaderDictionaryProvider
+        get() = appSession.dictionary
 
     val fileImports: FileImports
         get() = appSession.imports
@@ -86,10 +89,11 @@ private constructor(
     }
 
     private fun createSession(application: Application): AppSession {
+        val dictionary = sudachiDictionaryProvider(application)
         val core =
             CoreSession(
                 File(isolatedDirectory ?: application.filesDir, "yomoku.sqlite3").absolutePath,
-                sudachiDictionaryProvider(application),
+                dictionary,
                 readAnkiPreflight = AnkiPreflightReader(AnkiProviderReader(application))::read,
                 invokeAnkiLive = AnkiLiveDispatcher(application)::invoke,
                 needsAnkiPermission = {
@@ -115,10 +119,14 @@ private constructor(
                             NotificationManager.IMPORTANCE_NONE
                 },
             )
-        return AppSession(core, imports)
+        return AppSession(core, imports, dictionary)
     }
 
-    private data class AppSession(val core: CoreSession, val imports: FileImports)
+    private data class AppSession(
+        val core: CoreSession,
+        val imports: FileImports,
+        val dictionary: ReaderDictionaryProvider,
+    )
 
     override fun onCleared() {
         backups.close()

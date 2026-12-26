@@ -241,7 +241,9 @@ fn verb_ranking_keeps_exact_surface_first_and_uses_only_applicable_base_senses()
     };
     candidates.rank_word_frequency();
     assert_eq!(word_ids(&candidates), [4, 1, 3, 2]);
+    assert_eq!(candidates.verb_base_to_check(), Some(base));
     candidates.prefer_verb_base(base);
+    assert_eq!(candidates.verb_base_to_check(), None);
     assert_eq!(word_ids(&candidates), [4, 2, 1, 3]);
 }
 

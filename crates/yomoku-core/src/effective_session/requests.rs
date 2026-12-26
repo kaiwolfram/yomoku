@@ -28,6 +28,7 @@ pub enum EffectiveReaderRequest {
 pub enum EffectiveReaderProgress {
     TokensLoaded,
     TokensFailed(DocumentError),
+    WordDefinitions(EffectiveWordRequest),
     WordFinished,
     StatusFinished,
     Completion(EffectiveCompletionProgress),
@@ -87,9 +88,14 @@ impl EffectiveReaderSession {
                 self.fail(*request)
                     .then_some(EffectiveReaderProgress::TokensFailed(error))
             }
-            EffectiveReaderRequest::Word(request) => self
-                .finish_word_request(request, result)
-                .then_some(EffectiveReaderProgress::WordFinished),
+            EffectiveReaderRequest::Word(request) => {
+                self.finish_word_request(request, result).then(|| {
+                    self.pending_extras().map_or(
+                        EffectiveReaderProgress::WordFinished,
+                        EffectiveReaderProgress::WordDefinitions,
+                    )
+                })
+            }
             EffectiveReaderRequest::Status(request) => self
                 .finish_status_request(request, result)
                 .then_some(EffectiveReaderProgress::StatusFinished),

@@ -144,9 +144,16 @@ fn dispatch(
         callbacks.recv_timeout(TIMEOUT).unwrap(),
         thread::current().id()
     );
-    let view = view(bridge);
-    assert!(!view.storage_busy);
-    view
+    loop {
+        let view = view(bridge);
+        if !view.storage_busy {
+            return view;
+        }
+        assert_ne!(
+            callbacks.recv_timeout(TIMEOUT).unwrap(),
+            thread::current().id()
+        );
+    }
 }
 fn selection(
     bridge: &YomokuBridge,

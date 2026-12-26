@@ -168,10 +168,11 @@ private fun EffectiveReaderWordContent(
     var retainedAnkiRevision by remember(selected) { mutableStateOf<ULong?>(null) }
     val ankiRevision = details?.lookup?.revision ?: retainedAnkiRevision
     SideEffect { retainedAnkiRevision = ankiRevision }
+    val ready = canRead && word.error == null
     ObserveReaderAnkiEntries(
         selected?.let { selection -> ankiRevision?.let { AnkiSelection.Effective(selection, it) } },
         view.ankiSetup,
-        canRead && details != null && !details.lookup.loading && details.lookup.error == null,
+        ready && details != null && !details.lookup.loading && details.lookup.error == null,
         dispatch,
     )
     if (display != null) {
@@ -184,7 +185,7 @@ private fun EffectiveReaderWordContent(
         ReaderWordPanel(
             surface = lookup?.query?.surface ?: token.surface,
             status = if (part != null) lookup.partStatus else token.vocabulary?.status,
-            enabled = canRead,
+            enabled = ready,
             onClose = {
                 selected = null
                 dispatch(Event.DismissReaderWord)
@@ -230,7 +231,17 @@ private fun EffectiveReaderWordContent(
                     { dispatch(Event.BackDictionaryPart(checkNotNull(ankiSelection))) }
                 } else null,
             choices = { expanded, expand ->
-                if (lookup != null) {
+                if (details != null && word.busy) {
+                    Text(
+                        stringResource(R.string.word_parts_loading),
+                        Modifier.testTag("word_parts_loading"),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else if (details != null && word.error != null) {
+                    ReaderWordLookupState(true, canRead) {
+                        dispatch(Event.LoadEffectiveReaderWord(display.selection))
+                    }
+                } else if (lookup != null) {
                     DictionaryPartChoices(
                         lookup,
                         canRead,
@@ -255,7 +266,7 @@ private fun EffectiveReaderWordContent(
                     seenEarlierOnPage = part == null && details.seenEarlierOnPage,
                     ankiSelection = ankiSelection,
                     ankiEntries = view.ankiEntries,
-                    enabled = canRead,
+                    enabled = ready,
                     dispatch = dispatch,
                     ankiBrowser = ankiBrowser,
                 )

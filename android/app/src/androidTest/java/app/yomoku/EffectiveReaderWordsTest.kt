@@ -525,6 +525,34 @@ class EffectiveReaderWordsTest {
     }
 
     @Test
+    fun partialLookupKeepsDefinitionsAndOffersExplicitRetryForParts() {
+        show()
+        tap(0)
+        val loaded = frame.value.effectiveReaderWord!!
+        compose.runOnIdle {
+            frame.value =
+                frame.value.copy(storageBusy = true, effectiveReaderWord = loaded.copy(busy = true))
+        }
+        compose.onNodeWithTag("word_parts_loading").assertExists()
+        compose.onNodeWithTag("word_no_match").assertExists()
+        compose.onNodeWithTag("word_copy").assertIsEnabled()
+        compose.onNodeWithTag("word_bookmark").assertIsNotEnabled()
+        compose.runOnIdle {
+            frame.value =
+                frame.value.copy(
+                    storageBusy = false,
+                    effectiveReaderWord = loaded.copy(error = DocumentError.UNAVAILABLE),
+                )
+        }
+        compose.onNodeWithTag("word_no_match").assertExists()
+        compose.onNodeWithTag("word_parts_loading").assertDoesNotExist()
+        val before = events.filterIsInstance<Event.LoadEffectiveReaderWord>().size
+        click("retry_word_details")
+        assertEquals(before + 1, events.filterIsInstance<Event.LoadEffectiveReaderWord>().size)
+        compose.onNodeWithTag("word_lookup_error").assertDoesNotExist()
+    }
+
+    @Test
     fun dictionaryAddUsesLoadedCompactSelectionAndRespectsReaderBusyGates() {
         frame.value =
             frame.value.copy(

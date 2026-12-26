@@ -21,6 +21,11 @@ use crate::{
 pub enum EffectiveStorageOperation {
     LoadTokens(EffectivePageRequest),
     LoadWord(EffectiveSelectionCommand),
+    LoadWordExtras {
+        command: EffectiveSelectionCommand,
+        check_verb: bool,
+        analyze_parts: bool,
+    },
     SetStatus {
         command: EffectiveSelectionCommand,
         vocabulary_id: VocabularyId,
@@ -41,6 +46,12 @@ pub enum EffectiveStorageOperation {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum EffectiveStorageResult {
     TokensLoaded(EffectivePageRequest, EffectiveReaderTokenSnapshot),
+    WordDefinitions(EffectiveReaderSelection, Box<EffectiveReaderWordDetails>),
+    WordExtrasLoaded(
+        EffectiveReaderSelection,
+        Vec<crate::dictionary::DictionaryPart>,
+        bool,
+    ),
     WordLoaded(EffectiveReaderSelection, Box<EffectiveReaderWordDetails>),
     StatusChanged(EffectiveReaderSelection, Option<ReaderVocabulary>),
 

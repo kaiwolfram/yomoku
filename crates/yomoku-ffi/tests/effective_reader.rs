@@ -295,7 +295,14 @@ fn native_v7_import_lazily_loads_components_without_changing_boundaries() {
         let mut bytes = Vec::new();
         BincodeFfiFormat::serialize(&mut bytes, &event).unwrap();
         renders(&bridge.update(&bytes).unwrap());
-        renders(&rx.recv_timeout(Duration::from_secs(60)).unwrap().unwrap());
+        let replies = if matches!(event, Event::LoadEffectiveReaderWord(_)) {
+            2
+        } else {
+            1
+        };
+        for _ in 0..replies {
+            renders(&rx.recv_timeout(Duration::from_secs(60)).unwrap().unwrap());
+        }
         let view: ViewModel = BincodeFfiFormat::deserialize(&bridge.view().unwrap()).unwrap();
         assert!(!view.storage_busy);
         assert_eq!(view.document_error, None);

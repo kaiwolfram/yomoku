@@ -12,12 +12,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.lifecycle.ViewModelProvider
 import app.yomoku.shared.ContentRoute
 import app.yomoku.shared.Event
 import app.yomoku.theme.YomokuTheme
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private lateinit var owner: CoreSessionOwner
@@ -94,6 +97,17 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 key(core.sessionKey) {
+                    if (
+                        owner.activityVisible &&
+                            core.view.contentRoute == ContentRoute.READER &&
+                            !core.view.settingsOpen &&
+                            !core.view.effectiveReaderTokens?.tokens.isNullOrEmpty()
+                    ) {
+                        val dictionary = owner.dictionary
+                        LaunchedEffect(dictionary) {
+                            withContext(Dispatchers.IO) { dictionary.prepareWordIndex() }
+                        }
+                    }
                     YomokuApp(
                         core.view,
                         core.sessionKey,

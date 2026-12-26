@@ -260,14 +260,20 @@ pub(crate) fn store_chapter_analysis_in(
         ),
     )?;
     let id = analysis_id(connection.last_insert_rowid())?;
-    for (index, token) in analysis.tokens.iter().enumerate() {
-        connection.execute(
+    let mut insert = connection.prepare(
             "INSERT INTO analyzed_tokens (analysis_id, token_index, start_byte, end_byte,
-             surface, is_japanese, reading, dictionary_form) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            (i64::from(id), index_value(index)?, i64::from(token.anchor.range.start),
-             i64::from(token.anchor.range.end), &token.surface, token.is_japanese, &token.reading,
-             token.dictionary_form.as_ref().map(Surface::as_str)),
-        )?;
+             surface, is_japanese, reading, dictionary_form) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
+    for (index, token) in analysis.tokens.iter().enumerate() {
+        insert.execute((
+            i64::from(id),
+            index_value(index)?,
+            i64::from(token.anchor.range.start),
+            i64::from(token.anchor.range.end),
+            &token.surface,
+            token.is_japanese,
+            &token.reading,
+            token.dictionary_form.as_ref().map(Surface::as_str),
+        ))?;
     }
     Ok(id)
 }

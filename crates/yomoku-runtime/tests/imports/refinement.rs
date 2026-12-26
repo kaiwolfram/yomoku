@@ -337,12 +337,39 @@ fn settled(router: &EffectRouter, event: Event) -> ViewModel {
     router.update(event, move |_| {
         let _ = send.send(());
     });
+    let mut timeout = TIMEOUT;
+    let mut first = None;
     loop {
-        receive.recv_timeout(TIMEOUT).unwrap();
+        receive.recv_timeout(timeout).unwrap();
         let view = router.view();
         if !view.storage_busy {
             assert_eq!(view.document_error, None);
+            if let Some((selection, revision, encountered)) = first {
+                let word = view.effective_reader_word.as_ref().unwrap();
+                assert_eq!(word.error, None);
+                let details = word.details.as_ref().unwrap();
+                assert_eq!(
+                    (
+                        details.selection,
+                        details.lookup.revision,
+                        details.encountered
+                    ),
+                    (selection, revision, encountered)
+                );
+            }
             return view;
+        }
+        // Keep the normal deadline for definitions. The second callback may need
+        // a cold Full load, like the import fixtures, even for a short v6 book.
+        if let Some(word) = view.effective_reader_word.as_ref().filter(|w| w.busy) {
+            let details = word.details.as_ref().expect("definitions before analysis");
+            assert!(first.is_none());
+            first = Some((
+                details.selection,
+                details.lookup.revision,
+                details.encountered,
+            ));
+            timeout = Duration::from_secs(90);
         }
     }
 }

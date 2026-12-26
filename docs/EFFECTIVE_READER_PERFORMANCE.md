@@ -371,3 +371,28 @@ optimized Android build before selecting a performance change. Peak allocations,
 diverse many-book Libraries, actual Compose/frame/zoom latency, process death and
 physical arm64 remain separate work. Reader/history behavior and validation are
 unchanged by this slice.
+
+## Reader definitions before component analysis, 2026-12-26
+
+A Linux x86_64 host probe used the Kotlin bridge with release Rust, pinned
+dictionaries and disposable paste databases. Each chapter repeats
+`東京へ行った。毎朝ご飯を食べた。彼はそう言って帰った。` 500 or 3,000 times.
+After import the probe opened a fresh session, loaded the page, tapped 東京,
+and timed event submission through the first decoded view containing definitions.
+The baseline at `cf1bc2c` ran a Java SHA-256 pass over each dictionary at first
+use to simulate Android verification. The staged run moved the word index pass
+before the tap, leaving native Full initialization on demand. No file caches
+were flushed. Times are medians of three trials in milliseconds.
+
+| Characters | Original definitions | Prepared index, first definitions | Prepared index, all parts ready | Reopened, first definitions |
+| ---: | ---: | ---: | ---: | ---: |
+| 13,500 | 693 | 14 | 551 | 10 |
+| 81,000 | 1,392 | 12 | 892 | 10 |
+
+A separate run of `EffectiveReaderPerformanceTest#firstDefinitionsAreVisibleBeforeColdAnalysis`
+on an API 37 x86_64 emulator with a debug APK and the 13,500-character fixture
+measured 30 ms to definitions and 17,654 ms to completion. The test prepares the
+index before dispatch, reopens with a cold analyzer and checks a repeat tap after
+backgrounding. These are session view timings. They exclude Compose drawing and
+any remaining wait if the reader taps during index verification. The debug
+analyzer cost is not representative of a release phone.

@@ -265,13 +265,29 @@ fn select(session: &EffectiveReaderSession, surface: &str) -> EffectiveSelection
 
 fn word(router: &Router, command: EffectiveSelectionCommand) -> EffectiveReaderWordDetails {
     let selection = command.selection();
-    let StorageResult::Effective(Output::WordLoaded(returned, details)) =
-        run(router, Op::LoadWord(command))
-    else {
-        panic!("expected word")
-    };
-    assert_eq!(returned, selection);
-    *details
+    match run(router, Op::LoadWord(command.clone())) {
+        StorageResult::Effective(Output::WordLoaded(returned, details)) => {
+            assert_eq!(returned, selection);
+            *details
+        }
+        StorageResult::Effective(Output::WordDefinitions(returned, mut details)) => {
+            assert_eq!(returned, selection);
+            let StorageResult::Effective(Output::WordExtrasLoaded(owner, parts, false)) = run(
+                router,
+                Op::LoadWordExtras {
+                    command,
+                    check_verb: false,
+                    analyze_parts: true,
+                },
+            ) else {
+                panic!("expected parts")
+            };
+            assert_eq!(owner, selection);
+            details.parts = parts;
+            *details
+        }
+        _ => panic!("expected word"),
+    }
 }
 
 #[test]

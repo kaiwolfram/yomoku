@@ -25,7 +25,12 @@ class EffectiveReaderPerformanceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 
-    private data class Sample(val view: ViewModel, val elapsedMs: Double, val mainMs: Double)
+    private data class Sample(
+        val view: ViewModel,
+        val elapsedMs: Double,
+        val mainMs: Double,
+        val definitionsMs: Double? = null,
+    )
 
     private fun emit(line: String) {
         instrumentation.sendStatus(0, Bundle().apply { putString("stream", "$line\n") })
@@ -36,9 +41,19 @@ class EffectiveReaderPerformanceTest {
         val done = CompletableFuture<Pair<ViewModel, Long>>()
         var start = 0L
         var mainMs = 0.0
+        var definitionsMs: Double? = null
         instrumentation.runOnMainSync {
+            val previousRevision = core.view.effectiveReaderWord?.details?.lookup?.revision
             start = SystemClock.elapsedRealtimeNanos()
             core.onViewChanged = {
+                if (
+                    event is Event.LoadEffectiveReaderWord &&
+                        definitionsMs == null &&
+                        core.view.effectiveReaderWord?.details?.selection == event.value &&
+                        core.view.effectiveReaderWord?.details?.lookup?.revision != previousRevision
+                ) {
+                    definitionsMs = (SystemClock.elapsedRealtimeNanos() - start) / 1e6
+                }
                 if (!core.view.storageBusy) {
                     done.complete(core.view to SystemClock.elapsedRealtimeNanos())
                 }
@@ -57,7 +72,7 @@ class EffectiveReaderPerformanceTest {
             }
         assertNull(view.documentError)
         assertFalse(view.completionSavePending)
-        return Sample(view, (end - start) / 1e6, mainMs)
+        return Sample(view, (end - start) / 1e6, mainMs, definitionsMs)
     }
 
     private fun report(fixture: String, phase: String, metric: String, samples: List<Sample>) {
@@ -130,12 +145,14 @@ class EffectiveReaderPerformanceTest {
         val selection = EffectiveReaderSelection(page.identity, page.tokens.first().segmentIndex)
         // The first word lookup persists missing A/B component analyses. Prepare
         // them before checking that steady-state reads leave the database intact.
+        val first = command(core, Event.LoadEffectiveReaderWord(selection))
         report(
             fixture,
             "setup",
-            "first_word_prepare",
-            listOf(command(core, Event.LoadEffectiveReaderWord(selection))),
+            "first_word_definitions",
+            listOf(first.copy(elapsedMs = checkNotNull(first.definitionsMs))),
         )
+        report(fixture, "setup", "first_word_prepare", listOf(first))
         val wordBefore = digest(database)
         val fullBeforeWord = dictionaryCalls.get()
         measure(fixture, phase, "word_lookup", iterations) {
@@ -319,6 +336,57 @@ class EffectiveReaderPerformanceTest {
             }
             assertTrue("Scratch native handle must close before removing its directory", closed)
             assertTrue(directory.deleteRecursively())
+        }
+    }
+
+    @Test
+    fun firstDefinitionsAreVisibleBeforeColdAnalysis() {
+        val database = File(context.cacheDir, "word-measure-${System.nanoTime()}.sqlite3")
+        lateinit var core: CoreSession
+        val publisher = sudachiDictionaryProvider(context)
+        instrumentation.runOnMainSync { core = CoreSession(database.path, publisher) }
+        try {
+            command(core)
+            val imported =
+                command(core, Event.CreatePaste("東京へ行った。毎朝ご飯を食べた。彼はそう言って帰った。".repeat(500)))
+            val id = checkNotNull(imported.view.importSummary).documentId
+            val fresh = sudachiDictionaryProvider(context)
+            val provider =
+                object : DictionaryProvider by fresh {
+                    override fun openVerifiedDictionary(): Long {
+                        dictionaryCalls.incrementAndGet()
+                        return fresh.openVerifiedDictionary()
+                    }
+                }
+            instrumentation.runOnMainSync {
+                core.close()
+                core = CoreSession(database.path, provider)
+            }
+            command(core)
+            command(core, Event.OpenReader(id))
+            val page = checkNotNull(loadTokens(core).view.effectiveReaderTokens)
+            fresh.prepareWordIndex()
+            assertEquals(0, dictionaryCalls.get())
+            val selection =
+                EffectiveReaderSelection(page.identity, page.tokens.first().segmentIndex)
+            val first = command(core, Event.LoadEffectiveReaderWord(selection))
+            val definitions = checkNotNull(first.definitionsMs)
+            emit("FIRST_WORD,definitions_ms=$definitions,complete_ms=${first.elapsedMs}")
+            assertTrue(definitions < first.elapsedMs)
+            assertEquals(1, dictionaryCalls.get())
+            val details = checkNotNull(first.view.effectiveReaderWord?.details)
+            assertTrue(details.candidates.words.isNotEmpty())
+            assertTrue(details.lookup.parts.isNotEmpty())
+            instrumentation.runOnMainSync {
+                core.setForeground(false)
+                core.setForeground(true)
+            }
+            val warm = command(core, Event.LoadEffectiveReaderWord(selection))
+            assertEquals(details.candidates, warm.view.effectiveReaderWord?.details?.candidates)
+            assertEquals(1, dictionaryCalls.get())
+        } finally {
+            instrumentation.runOnMainSync { core.close() }
+            database.delete()
         }
     }
 

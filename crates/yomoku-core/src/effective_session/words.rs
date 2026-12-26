@@ -37,6 +37,13 @@ pub struct EffectiveReaderWordState {
 pub struct EffectiveWordRequest {
     attempt: u64,
     command: EffectiveSelectionCommand,
+    extras: Option<WordExtras>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct WordExtras {
+    check_verb: bool,
+    analyze_parts: bool,
 }
 impl EffectiveWordRequest {
     pub fn anchor(&self) -> crate::document::TextAnchor {
@@ -44,7 +51,14 @@ impl EffectiveWordRequest {
     }
 
     pub fn operation(&self) -> Operation {
-        Operation::LoadWord(self.command.clone())
+        match &self.extras {
+            None => Operation::LoadWord(self.command.clone()),
+            Some(extras) => Operation::LoadWordExtras {
+                command: self.command.clone(),
+                check_verb: extras.check_verb,
+                analyze_parts: extras.analyze_parts,
+            },
+        }
     }
 }
 #[derive(Default)]
@@ -164,12 +178,38 @@ impl EffectiveReaderSession {
         let request = EffectiveWordRequest {
             attempt: self.words.attempt,
             command,
+            extras: None,
         };
+        if self.words.selection == Some(selection)
+            && self.words.error.is_some()
+            && self.words.details.is_some()
+        {
+            return self.begin_extras(request);
+        }
         self.dismiss_word();
         self.words.selection = Some(selection);
         self.words.pending = Some(request.clone());
         Some(request)
     }
+    fn begin_extras(&mut self, mut request: EffectiveWordRequest) -> Option<EffectiveWordRequest> {
+        let details = self.words.details.as_mut()?;
+        request.extras = Some(WordExtras {
+            check_verb: details.candidates.verb_base_to_check().is_some(),
+            analyze_parts: details.token.surface.chars().nth(1).is_some(),
+        });
+        self.words.error = None;
+        self.words.pending = Some(request.clone());
+        Some(request)
+    }
+
+    pub(super) fn pending_extras(&self) -> Option<EffectiveWordRequest> {
+        self.words
+            .pending
+            .as_ref()
+            .filter(|r| r.extras.is_some())
+            .cloned()
+    }
+
     pub fn finish_word_request(
         &mut self,
         request: &EffectiveWordRequest,
@@ -181,14 +221,41 @@ impl EffectiveReaderSession {
         let selection = request.command.selection();
         let visible =
             self.words.selection == Some(selection) && self.selection_token(selection).is_some();
-        let result = match result {
-            Ok(Output::WordLoaded(returned, details)) if returned == selection => {
-                self.compact_word(request, *details)
+        self.words.pending = None;
+        if let Some(extras) = &request.extras {
+            if visible {
+                let details = self.words.details.as_mut().expect("pending word extras");
+                self.words.error = match result {
+                    Ok(Output::WordExtrasLoaded(returned, parts, prefer))
+                        if returned == selection
+                            && (!prefer || extras.check_verb)
+                            && crate::dictionary::valid_parts(&details.token.surface, &parts) =>
+                    {
+                        if prefer {
+                            let base = details
+                                .candidates
+                                .dictionary_form
+                                .clone()
+                                .expect("checked verb base");
+                            details.candidates.prefer_verb_base(&base);
+                        }
+                        details.lookup.parts = parts;
+                        None
+                    }
+                    Err(error) => Some(error),
+                    _ => Some(DocumentError::InvalidDocument),
+                };
             }
+            return true;
+        }
+        let partial = matches!(result, Ok(Output::WordDefinitions(..)));
+        let result = match result {
+            Ok(
+                Output::WordLoaded(returned, details) | Output::WordDefinitions(returned, details),
+            ) if returned == selection => self.compact_word(request, *details),
             Ok(_) => Err(DocumentError::InvalidDocument),
             Err(error) => Err(error),
         };
-        self.words.pending = None;
         if visible {
             match result {
                 Ok(details) => {
@@ -199,6 +266,9 @@ impl EffectiveReaderSession {
                     }
                     self.words.details = Some(details);
                     self.words.error = None;
+                    if partial {
+                        self.begin_extras(request.clone());
+                    }
                 }
                 Err(error) => self.words.error = Some(error),
             }

@@ -278,3 +278,78 @@ fn encounter_projection_uses_page_order_on_navigation_and_rereads() {
         }
     }
 }
+
+#[test]
+fn definitions_survive_component_failure_and_retry_only_completes_the_same_frame() {
+    use yomoku_core::{
+        effective_session::{EffectiveReaderProgress, EffectiveReaderRequest},
+        storage::StorageResult,
+    };
+    let (mut pages, selection, details) = loaded(false);
+    let load = pages.begin_word_load(selection).unwrap();
+    let progress = pages.finish_request(
+        &EffectiveReaderRequest::Word(load.clone()),
+        StorageResult::Effective(Output::WordDefinitions(selection, Box::new(details))),
+    );
+    let Some(EffectiveReaderProgress::WordDefinitions(extras)) = progress else {
+        panic!("expected follow-up")
+    };
+    let first = pages.word_state();
+    assert!(first.busy && first.details.is_some());
+    assert!(!pages.finish_word_request(&load, Err(DocumentError::Unavailable)));
+    assert!(pages.finish_word_request(&extras, Err(DocumentError::Unavailable)));
+    let failed = pages.word_state();
+    assert!(!failed.busy);
+    assert_eq!(failed.error, Some(DocumentError::Unavailable));
+    assert_eq!(failed.details, first.details);
+    let retry = pages.begin_word_load(selection).unwrap();
+    assert!(matches!(
+        retry.operation(),
+        Op::LoadWordExtras {
+            analyze_parts: true,
+            ..
+        }
+    ));
+    assert!(!pages.finish_word_request(&extras, Err(DocumentError::Unavailable)));
+    let part = yomoku_core::dictionary::DictionaryPart {
+        surface: "猫".into(),
+        dictionary_form: None,
+        range: range(0, 3),
+        primary: true,
+    };
+    assert!(pages.finish_word_request(
+        &retry,
+        Ok(Output::WordExtrasLoaded(
+            selection,
+            vec![part.clone()],
+            false
+        ))
+    ));
+    let settled = pages.word_state();
+    assert!(!settled.busy && settled.error.is_none());
+    let mut expected = first.details.unwrap();
+    expected.lookup.parts.push(part);
+    assert_eq!(settled.details, Some(expected));
+}
+
+#[test]
+fn dismissed_definitions_ignore_follow_up_and_release_the_worker() {
+    use yomoku_core::{
+        effective_session::{EffectiveReaderProgress, EffectiveReaderRequest},
+        storage::StorageResult,
+    };
+    let (mut pages, selection, details) = loaded(false);
+    let load = pages.begin_word_load(selection).unwrap();
+    let Some(EffectiveReaderProgress::WordDefinitions(extras)) = pages.finish_request(
+        &EffectiveReaderRequest::Word(load),
+        StorageResult::Effective(Output::WordDefinitions(selection, Box::new(details))),
+    ) else {
+        panic!("expected follow-up")
+    };
+    pages.dismiss_word();
+    assert!(pages.finish_word_request(
+        &extras,
+        Ok(Output::WordExtrasLoaded(selection, vec![], false))
+    ));
+    assert_eq!(pages.word_state(), Default::default());
+}

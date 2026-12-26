@@ -5,7 +5,7 @@ use std::{error::Error, fmt, sync::Arc};
 
 use rusqlite::Connection;
 use yomoku_core::{
-    dictionary::DictionaryCandidates,
+    dictionary::{DictionaryCandidates, DictionaryPart},
     effective_reader::{EffectiveReaderToken, EffectiveReaderTokenKey, EffectiveReaderWordDetails},
     reader::ReaderVocabulary,
     vocabulary::Surface,
@@ -76,6 +76,29 @@ impl Storage {
         key: &EffectiveReaderTokenKey,
         segment_index: u64,
     ) -> Result<Option<EffectiveReaderWordDetails>, ReaderWordError> {
+        Ok(self
+            .read_word(dictionary, key, segment_index, false)?
+            .map(|(details, _)| details))
+    }
+
+    /// Defer component I/O on the first tap, including reads of previously saved snapshots.
+    /// The flag indicates whether the caller needs to request parts separately.
+    pub fn begin_reader_word(
+        &mut self,
+        dictionary: &Dictionary,
+        key: &EffectiveReaderTokenKey,
+        segment_index: u64,
+    ) -> Result<Option<(EffectiveReaderWordDetails, bool)>, ReaderWordError> {
+        self.read_word(dictionary, key, segment_index, true)
+    }
+
+    fn read_word(
+        &mut self,
+        dictionary: &Dictionary,
+        key: &EffectiveReaderTokenKey,
+        segment_index: u64,
+        defer_cold_parts: bool,
+    ) -> Result<Option<(EffectiveReaderWordDetails, bool)>, ReaderWordError> {
         self.validated_reader_selection = None;
         let transaction = self.connection.transaction().map_err(StorageError::from)?;
         let revision = SelectionRevision::read(&transaction)?;
@@ -91,26 +114,21 @@ impl Storage {
             id: entry.id,
             status: entry.status,
         });
-        let components = self
-            .reader_integrity
-            .components(|| component_analyses_in(&transaction, key, &chapter.text))?;
-        let anchor = token.anchor;
-        let forms = yomoku_core::dictionary::component_parts(
-            components
-                .iter()
-                .flat_map(|analysis| {
-                    let start = analysis
-                        .tokens
-                        .partition_point(|t| t.anchor.range.start < anchor.range.start);
-                    analysis.tokens[start..]
-                        .iter()
-                        .take_while(|t| t.anchor.range.end <= anchor.range.end)
-                        .cloned()
-                })
-                .collect(),
-            anchor.range.start,
-        );
-        let parts = dictionary.parts(&token.surface, forms)?;
+        let deferred = defer_cold_parts
+            && token.surface.chars().nth(1).is_some()
+            && !self.reader_integrity.components_ready();
+        let parts = if !deferred {
+            reader_parts_in(
+                &transaction,
+                dictionary,
+                key,
+                &chapter,
+                &token,
+                &self.reader_integrity,
+            )?
+        } else {
+            Vec::new()
+        };
         let (encountered, last_seen_unix_ms, candidates) = word_details_in(
             &transaction,
             dictionary,
@@ -125,16 +143,77 @@ impl Storage {
         transaction.commit().map_err(StorageError::from)?;
         self.validated_reader_selection =
             Some(ValidatedSelection::new(key, token.clone(), revision));
-        Ok(Some(EffectiveReaderWordDetails {
-            key: key.clone(),
-            parts,
-            token,
-            encountered,
-            last_seen_unix_ms,
-            bookmarked,
-            candidates,
-        }))
+        Ok(Some((
+            EffectiveReaderWordDetails {
+                key: key.clone(),
+                parts,
+                token,
+                encountered,
+                last_seen_unix_ms,
+                bookmarked,
+                candidates,
+            },
+            deferred,
+        )))
     }
+
+    /// Revalidate the same occurrence after lazy component writes, without rereading definitions.
+    pub fn load_reader_parts(
+        &mut self,
+        dictionary: &Dictionary,
+        key: &EffectiveReaderTokenKey,
+        segment_index: u64,
+    ) -> Result<(EffectiveReaderToken, Vec<DictionaryPart>), ReaderWordError> {
+        let transaction = self.connection.transaction().map_err(StorageError::from)?;
+        let revision = SelectionRevision::read(&transaction)?;
+        let (chapter, token) =
+            selected_effective_token_in(&transaction, key, segment_index, &self.reader_integrity)?
+                .ok_or(ReaderWordError::InvalidSelection)?;
+        let parts = reader_parts_in(
+            &transaction,
+            dictionary,
+            key,
+            &chapter,
+            &token,
+            &self.reader_integrity,
+        )?;
+        transaction.commit().map_err(StorageError::from)?;
+        self.validated_reader_selection =
+            Some(ValidatedSelection::new(key, token.clone(), revision));
+        Ok((token, parts))
+    }
+}
+
+fn reader_parts_in(
+    transaction: &Connection,
+    dictionary: &Dictionary,
+    key: &EffectiveReaderTokenKey,
+    chapter: &ActiveChapter,
+    token: &EffectiveReaderToken,
+    integrity: &ReaderIntegrity,
+) -> Result<Vec<DictionaryPart>, ReaderWordError> {
+    if token.surface.chars().nth(1).is_none() {
+        return Ok(Vec::new());
+    }
+    let components =
+        integrity.components(|| component_analyses_in(transaction, key, &chapter.text))?;
+    let anchor = token.anchor;
+    let forms = yomoku_core::dictionary::component_parts(
+        components
+            .iter()
+            .flat_map(|analysis| {
+                let start = analysis
+                    .tokens
+                    .partition_point(|t| t.anchor.range.start < anchor.range.start);
+                analysis.tokens[start..]
+                    .iter()
+                    .take_while(|t| t.anchor.range.end <= anchor.range.end)
+                    .cloned()
+            })
+            .collect(),
+        anchor.range.start,
+    );
+    Ok(dictionary.parts(&token.surface, forms)?)
 }
 
 /// Shared validation for effective word reads. Call

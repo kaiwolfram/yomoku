@@ -73,6 +73,29 @@ class SudachiDictionaryFilesTest {
         }
 
     @Test
+    fun readerPreparationIsSharedAndFailuresDoNotPoisonTheNextLookup() =
+        withDirectory { directory ->
+            val calls = AtomicInteger()
+            val words =
+                store(directory) {
+                    if (calls.incrementAndGet() == 1) throw IOException("temporary failure")
+                    ByteArrayInputStream(bytes)
+                }
+            val full = store(File(directory, "unused")) { error("Full must stay lazy") }
+            val first = sudachiDictionaryProvider(full, words)
+            first.prepareWordIndex()
+            assertEquals(1, calls.get())
+            val path = first.verifiedWordDictionaryPath()
+            assertTrue(path.isNotEmpty())
+            assertEquals(2, calls.get())
+            val second = sudachiDictionaryProvider(full, words)
+            second.prepareWordIndex()
+            second.prepareWordIndex()
+            assertEquals(path, second.verifiedWordDictionaryPath())
+            assertFalse(File(directory, "unused").exists())
+        }
+
+    @Test
     fun constructionIsLazyAndMainThreadOpenIsRejected() = withDirectory { directory ->
         val store = store(directory) { error("Must not read the asset") }
         assertFalse(directory.exists())

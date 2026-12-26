@@ -250,6 +250,9 @@ impl Yomoku {
         model.pending_storage = PendingStorage::Idle;
 
         match progress {
+            Some(EffectiveReaderProgress::WordDefinitions(next)) => {
+                return self.dispatch_effective(EffectiveReaderRequest::Word(next), model);
+            }
             Some(EffectiveReaderProgress::TokensFailed(error)) => {
                 model.document_error = Some(error);
             }

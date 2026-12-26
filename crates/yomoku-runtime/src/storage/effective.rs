@@ -60,49 +60,61 @@ pub(super) fn execute(
                 .save_reader_word_marker(key.document_id, command.anchor())
                 .map_err(map_error)?
                 .ok_or(DocumentError::NotFound)?;
-            let mut component_chapter = None;
-            for mode in [
-                yomoku_core::analysis::SplitMode::A,
-                yomoku_core::analysis::SplitMode::B,
-            ] {
-                if !storage
-                    .has_component_analysis(key.page.chapter_id, &key.segmentation.profile, mode)
-                    .map_err(map_error)?
-                {
-                    if component_chapter.is_none() {
-                        component_chapter = Some(
-                            storage
-                                .load_reader_chapter(key.document_id, key.page.chapter_id)
-                                .map_err(map_error)?
-                                .ok_or(DocumentError::NotFound)?,
-                        );
-                    }
-                    let chapter = component_chapter.as_ref().expect("loaded chapter");
-                    let analysis =
-                        imports.analyze_mode(chapter, mode, &key.segmentation.profile)?;
-                    analysis
-                        .validate(chapter)
-                        .map_err(|_| DocumentError::InvalidDocument)?;
-                    if analysis.mode != mode || analysis.profile != key.segmentation.profile {
-                        return Err(DocumentError::InvalidDocument);
-                    }
-                    storage
-                        .store_chapter_analysis(chapter.chapter_id, &analysis)
-                        .map_err(map_error)?;
-                }
-            }
-            let result = storage.load_effective_reader_word(
-                word_dictionary(dictionary, word_loader)?,
-                command.key(),
-                selection.segment_index,
-            );
-            let mut details = result
+            let (mut details, missing_parts) = storage
+                .begin_reader_word(
+                    word_dictionary(dictionary, word_loader)?,
+                    key,
+                    selection.segment_index,
+                )
                 .map_err(|error| map_word_error(error, dictionary))?
                 .ok_or(DocumentError::NotFound)?;
-            imports.rank_dictionary_candidates(&mut details.candidates, None);
+            details.candidates.rank_word_frequency();
+            let base = details.candidates.verb_base_to_check();
+            if missing_parts || (base.is_some() && !imports.analyzer_ready()) {
+                return Ok(EffectiveStorageResult::WordDefinitions(
+                    selection,
+                    Box::new(details),
+                ));
+            }
+            if let Some(base) = base.map(str::to_owned) {
+                if imports.check_verb(&details.token.surface, None, &base)? {
+                    details.candidates.prefer_verb_base(&base);
+                }
+            }
             Ok(EffectiveStorageResult::WordLoaded(
                 selection,
                 Box::new(details),
+            ))
+        }
+        EffectiveStorageOperation::LoadWordExtras {
+            command,
+            check_verb,
+            analyze_parts,
+        } => {
+            let key = command.key();
+            let selection = command.selection();
+            if analyze_parts {
+                ensure_components(storage, imports, key)?;
+            }
+            let (token, parts) = storage
+                .load_reader_parts(
+                    word_dictionary(dictionary, word_loader)?,
+                    key,
+                    selection.segment_index,
+                )
+                .map_err(|error| map_word_error(error, dictionary))?;
+            let prefer = if check_verb {
+                let base = token
+                    .metadata
+                    .dictionary_form
+                    .as_ref()
+                    .ok_or(DocumentError::InvalidDocument)?;
+                imports.check_verb(&token.surface, None, base.as_str())?
+            } else {
+                false
+            };
+            Ok(EffectiveStorageResult::WordExtrasLoaded(
+                selection, parts, prefer,
             ))
         }
 
@@ -127,4 +139,40 @@ pub(super) fn execute(
             Ok(EffectiveStorageResult::PageCompleted(document, outcome))
         }
     }
+}
+
+fn ensure_components(
+    storage: &mut Storage,
+    imports: &mut Imports,
+    key: &yomoku_core::effective_reader::EffectiveReaderTokenKey,
+) -> Result<(), DocumentError> {
+    use yomoku_core::analysis::SplitMode;
+    let mut component_chapter = None;
+    for mode in [SplitMode::A, SplitMode::B] {
+        if !storage
+            .has_component_analysis(key.page.chapter_id, &key.segmentation.profile, mode)
+            .map_err(map_error)?
+        {
+            if component_chapter.is_none() {
+                component_chapter = Some(
+                    storage
+                        .load_reader_chapter(key.document_id, key.page.chapter_id)
+                        .map_err(map_error)?
+                        .ok_or(DocumentError::NotFound)?,
+                );
+            }
+            let chapter = component_chapter.as_ref().expect("loaded chapter");
+            let analysis = imports.analyze_mode(chapter, mode, &key.segmentation.profile)?;
+            analysis
+                .validate(chapter)
+                .map_err(|_| DocumentError::InvalidDocument)?;
+            if analysis.mode != mode || analysis.profile != key.segmentation.profile {
+                return Err(DocumentError::InvalidDocument);
+            }
+            storage
+                .store_chapter_analysis(chapter.chapter_id, &analysis)
+                .map_err(map_error)?;
+        }
+    }
+    Ok(())
 }

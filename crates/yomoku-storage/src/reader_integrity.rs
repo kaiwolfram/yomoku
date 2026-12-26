@@ -233,6 +233,14 @@ impl ReaderIntegrity {
         Ok(Some(chapter))
     }
 
+    /// Only the active, validated chapter can own these two snapshots.
+    pub fn components_ready(&self) -> bool {
+        self.components
+            .borrow()
+            .as_ref()
+            .is_some_and(|modes| modes.len() == 2)
+    }
+
     /// Called only after validating the current active chapter in this transaction.
     pub fn components(
         &self,

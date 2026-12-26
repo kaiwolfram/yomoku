@@ -15,34 +15,56 @@ import java.io.InputStream
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 
-/** Platform I/O only. The Rust FIFO worker opens this lazily on the first import. */
-internal fun sudachiDictionaryProvider(context: Context): DictionaryProvider {
+internal fun sudachiDictionaryProvider(context: Context): ReaderDictionaryProvider {
     return sudachiDictionaryProvider(sudachiDictionaryFiles(context), wordDictionaryFiles(context))
 }
 
 internal fun sudachiDictionaryProvider(
     files: VerifiedDictionaryFiles,
     words: VerifiedDictionaryFiles? = null,
-): DictionaryProvider {
-    return object : DictionaryProvider {
-        override fun verifiedWordDictionaryPath(): String =
-            try {
-                words?.verifiedPath()?.absolutePath ?: ""
-            } catch (_: Exception) {
-                ""
-            }
+) = ReaderDictionaryProvider(files, words)
 
-        override fun openVerifiedDictionary(): Long =
-            try {
-                files.open().use { input ->
-                    // Transfer an owned FD; +1 reserves zero for callback failure.
-                    ParcelFileDescriptor.dup(input.fd).use { it.detachFd().toLong() + 1L }
-                }
-            } catch (_: Exception) {
-                // Typed import failure in Rust; no exception crosses a foreign callback.
-                0L
-            }
+internal class ReaderDictionaryProvider(
+    private val files: VerifiedDictionaryFiles,
+    private val words: VerifiedDictionaryFiles?,
+) : DictionaryProvider {
+    // One handoff per native session. Both callers are workers. An overlapping lookup
+    // waits for verification, and any subsequent reopen (including repair) verifies anew.
+    private var started = false
+    private var prepared: String? = null
+
+    @Synchronized
+    fun prepareWordIndex() {
+        if (started) return
+        started = true
+        prepared = verifyWords()
     }
+
+    @Synchronized
+    override fun verifiedWordDictionaryPath(): String {
+        started = true
+        val path = prepared
+        prepared = null
+        return path ?: verifyWords().orEmpty()
+    }
+
+    private fun verifyWords(): String? =
+        try {
+            words?.verifiedPath()?.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+
+    override fun openVerifiedDictionary(): Long =
+        try {
+            files.open().use { input ->
+                // Transfer an owned FD; +1 reserves zero for callback failure.
+                ParcelFileDescriptor.dup(input.fd).use { it.detachFd().toLong() + 1L }
+            }
+        } catch (_: Exception) {
+            // Typed import failure in Rust; no exception crosses a foreign callback.
+            0L
+        }
 }
 
 internal fun sudachiDictionaryFiles(context: Context): VerifiedDictionaryFiles {

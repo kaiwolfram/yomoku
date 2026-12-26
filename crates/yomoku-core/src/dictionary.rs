@@ -397,22 +397,38 @@ impl DictionaryCandidates {
     /// with a verb sense licensed by that spelling or reading. Keep frequency
     /// order within each group.
     pub fn prefer_verb_base(&mut self, base: &str) {
-        self.words.sort_by_key(|word| {
-            if word.forms.iter().any(|form| form.form == self.surface) {
-                0
-            } else if word
-                .forms
+        let surface = &self.surface;
+        self.words
+            .sort_by_key(|word| verb_rank(word, surface, base));
+    }
+
+    /// After frequency sorting, only consult Sudachi if verb preference could move an entry.
+    pub fn verb_base_to_check(&self) -> Option<&str> {
+        let base = self.dictionary_form.as_deref()?;
+        (base != self.surface
+            && !self
+                .words
                 .iter()
-                .filter(|form| form.form == base)
-                .flat_map(|form| &form.matches)
-                .flat_map(|matched| &matched.sense_indices)
-                .any(|&index| word.entry.senses[index].pos.iter().any(|pos| verb_pos(pos)))
-            {
-                1
-            } else {
-                2
-            }
-        });
+                .map(|word| verb_rank(word, &self.surface, base))
+                .is_sorted())
+        .then_some(base)
+    }
+}
+
+fn verb_rank(word: &WordCandidate, surface: &str, base: &str) -> u8 {
+    if word.forms.iter().any(|form| form.form == surface) {
+        0
+    } else if word
+        .forms
+        .iter()
+        .filter(|form| form.form == base)
+        .flat_map(|form| &form.matches)
+        .flat_map(|matched| &matched.sense_indices)
+        .any(|&index| word.entry.senses[index].pos.iter().any(|pos| verb_pos(pos)))
+    {
+        1
+    } else {
+        2
     }
 }
 
