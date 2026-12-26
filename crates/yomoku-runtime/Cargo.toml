@@ -15,13 +15,13 @@ futures = "0.3"
 nostr-sdk = "=0.45.7"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 yomoku-core = { path = "../yomoku-core" }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 yomoku-storage = { path = "../yomoku-storage" }
 yomoku-import = { path = "../yomoku-import" }
 
 [dev-dependencies]
 nostr-sdk = { version = "=0.45.7", features = ["local-relay"] }
-tokio-tungstenite = { version = "=0.28.0", default-features = false, features = ["handshake"] }
+tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 yomoku-analysis = { path = "../yomoku-analysis" }
 rusqlite = { version = "=0.42.0", default-features = false, features = ["bundled"] }
-zip = { version = "=9.5.1", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2"] }
