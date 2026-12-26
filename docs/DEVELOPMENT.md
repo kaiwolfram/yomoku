@@ -12,7 +12,7 @@ Python 3.11+; Android additionally needs JDK 17, SDK platform 37.0, build tools
 Android/Kotlin dependency versions are in `android/gradle/libs.versions.toml`.
 The locked Rust graph has been tested with Rust 1.100.0; this is not a minimum
 supported-version declaration. Install dependencies once before offline checks.
-The Android build uses Gradle 9.9.1, AGP 9.5.1, Compose BOM 2026.09.00
+The Android build uses Gradle 9.9.4, AGP 9.5.3, Compose BOM 2026.09.00
 (UI 1.12.1) and Lifecycle 2.11.0. compileSdk and targetSdk are 37;
 Java/Kotlin bytecode targets 17. Kotlin/Compose compiler remains
 2.4.21. This Gradle/AGP pair exceeds JetBrains' fully tested range; verify the
@@ -20,7 +20,7 @@ local build and instrumentation when changing any of these pins. See
 [AGP compatibility](https://developer.android.com/build/releases/agp-9-5-0-release-notes),
 [Kotlin compatibility](https://kotlinlang.org/docs/gradle-configure-project.html),
 [Compose BOM mapping](https://developer.android.com/develop/ui/compose/bom/bom-mapping)
-and the [Gradle 9.9.1 security fix](https://github.com/gradle/gradle/security/advisories/GHSA-3cfg-jpcr-gfp3).
+and the [Gradle 9.9.4 security fixes](https://docs.gradle.org/9.9.4/release-notes.html).
 
 ```sh
 cargo fetch --locked
