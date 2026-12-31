@@ -188,8 +188,7 @@ class ReaderWordsTest {
                 details.token.dictionaryForm,
             )
             assertTrue(details.candidates.words.isNotEmpty())
-            // Vocabulary is global across books and tests. Choose a transition;
-            // tapping the saved current status deliberately dismisses the sheet.
+            // Vocabulary is global across books and tests. Choose a different status.
             val target =
                 if (details.token.vocabulary?.status == VocabularyStatus.LEARNING)
                     VocabularyStatus.FAMILIAR
@@ -206,6 +205,8 @@ class ReaderWordsTest {
                     .vocabulary!!
                     .status,
             )
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
         }
     }
@@ -247,7 +248,7 @@ class ReaderWordsTest {
             compose
                 .onNodeWithTag("word_encountered")
                 .assertTextEquals("Seen ${savedEncounters + 2} times · just now")
-            compose.onNodeWithTag("word_status_NEW").performClick()
+            androidx.test.espresso.Espresso.pressBack()
             compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
             tapSurface("猫")
             assertCats(VocabularyStatus.NEW)
@@ -256,9 +257,8 @@ class ReaderWordsTest {
             assertEquals(0, count(db, readingSql))
             compose.onNodeWithText("Close").assertDoesNotExist()
             compose.onNodeWithTag("word_status_NEW").performClick()
-            compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+            compose.onNodeWithTag("reader_word_panel").assertExists()
             assertEquals(baseline, count(db, eventsSql))
-            tapSurface("猫")
             for (status in
                 listOf(
                     VocabularyStatus.LEARNING,
@@ -269,8 +269,6 @@ class ReaderWordsTest {
                 )) {
                 compose.onNodeWithTag("word_status_$status").performClick()
                 awaitWords()
-                compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
-                tapSurface("猫")
                 assertCats(status)
                 assertEncounterProjection()
                 assertEquals(original, core().view.reader)
@@ -285,18 +283,17 @@ class ReaderWordsTest {
                 compose.waitUntil(30_000) {
                     !core().view.storageBusy && core().view.effectiveReaderStatus?.error != null
                 }
-                compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
-                assertEquals(savedEncounters, count(db, encountersSql))
+                assertCats(VocabularyStatus.NEW)
+                assertEncounterProjection()
                 assertEquals(baseline + 5, count(db, eventsSql))
             } finally {
                 db.execSQL("DROP TRIGGER IF EXISTS fail_word_ui")
             }
             compose.waitForIdle()
             assertEquals(baseline + 5, count(db, eventsSql))
-            compose.onNodeWithTag("effective_status_retry").performClick()
+            compose.onNodeWithTag("word_status_LEARNING").assertIsNotEnabled()
+            compose.onNodeWithTag("effective_status_retry").performScrollTo().performClick()
             awaitWords()
-            compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
-            tapSurface("猫")
             assertCats(VocabularyStatus.LEARNING)
             assertEncounterProjection()
             assertNull(core().view.effectiveReaderStatus?.error)

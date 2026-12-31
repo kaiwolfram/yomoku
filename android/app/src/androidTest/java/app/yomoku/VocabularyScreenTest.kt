@@ -648,8 +648,10 @@ class VocabularyScreenTest {
         assertCopiedWord(compose, compose.activity, row.surface)
         compose.onNodeWithTag("retry_word_details").performClick()
         assertEquals(Event.RetryVocabularyWord, events.last())
+        val beforeSelection = events.size
         compose.onNodeWithTag("word_status_NEW").performClick()
-        assertEquals(Event.DismissVocabularyWord, events.last())
+        assertEquals(beforeSelection, events.size)
+        compose.onNodeWithTag("reader_word_panel").assertExists()
         compose.runOnUiThread {
             frame.value =
                 frame.value.copy(
@@ -680,8 +682,8 @@ class VocabularyScreenTest {
         compose.onNodeWithTag("vocabulary_delete_selected").assertDoesNotExist()
         val before = System.currentTimeMillis()
         compose.onNodeWithTag("word_status_LEARNING").performClick()
-        assertEquals(Event.DismissVocabularyWord, events.last())
-        val command = (events[events.lastIndex - 1] as Event.SetVocabularyWordStatus).value
+        assertEquals(beforeSelection + 1, events.size)
+        val command = (events.last() as Event.SetVocabularyWordStatus).value
         assertEquals(row.id, command.id)
         assertEquals(VocabularyStatus.LEARNING, command.status)
         assertTrue(command.occurredAtUnixMs in before..System.currentTimeMillis())
@@ -691,13 +693,23 @@ class VocabularyScreenTest {
                 frame.value.copy(
                     vocabulary =
                         frame.value.vocabulary.copy(
-                            word = null,
                             wordStatus = command,
                             wordStatusError = DocumentError.UNAVAILABLE,
                         )
                 )
         }
-        compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+        compose.onNodeWithTag("word_status_KNOWN").assertIsNotEnabled()
+        compose.onNodeWithTag("vocabulary_word_status_retry").performClick()
+        assertEquals(Event.RetryVocabularyWordStatus, events.last())
+        compose.onNodeWithTag("vocabulary_word_status_cancel").performClick()
+        assertEquals(Event.CancelVocabularyWordStatus, events.last())
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
+        assertEquals(Event.DismissVocabularyWord, events.last())
+        compose.runOnUiThread {
+            frame.value = frame.value.copy(vocabulary = frame.value.vocabulary.copy(word = null))
+        }
         compose.onNodeWithTag("vocabulary_word_status_retry").performClick()
         assertEquals(Event.RetryVocabularyWordStatus, events.last())
         compose.onNodeWithTag("vocabulary_word_status_cancel").performClick()

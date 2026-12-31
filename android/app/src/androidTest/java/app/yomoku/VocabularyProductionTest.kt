@@ -270,7 +270,7 @@ class VocabularyProductionTest {
     }
 
     @Test
-    fun statusRemovalAndRetryKeepLoadedPrefixAndScrollPastFirstPage() {
+    fun statusRemovalRetryAndReentryKeepLoadedPrefixAndScrollPastFirstPage() {
         idle()
         val prefix = "状態-${System.nanoTime()}-"
         sql { db ->
@@ -316,7 +316,7 @@ class VocabularyProductionTest {
                     .value
             compose.onNodeWithTag("vocabulary_row_${row.id.value}").performClick()
             idle()
-            assertNotNull(core().view.vocabulary.word?.candidates)
+            val candidates = core().view.vocabulary.word?.candidates
             sql {
                 it.execSQL(
                     "CREATE TRIGGER fail_polish_status BEFORE UPDATE OF status ON vocabulary BEGIN SELECT RAISE(ABORT, 'fixture'); END"
@@ -325,7 +325,6 @@ class VocabularyProductionTest {
             compose.onNodeWithTag("word_status_LEARNING").performClick()
             idle()
             assertNotNull(core().view.vocabulary.wordStatusError)
-            compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
             assertEquals(original.rows, core().view.vocabulary.rows)
             sql { it.execSQL("DROP TRIGGER fail_polish_status") }
             compose.onNodeWithTag("vocabulary_word_status_retry").performClick()
@@ -335,7 +334,15 @@ class VocabularyProductionTest {
             assertEquals(300, removed.rows.size)
             assertEquals(300UL, removed.nextOffset)
             assertFalse(removed.rows.any { it.id == row.id })
-            assertNull(removed.word)
+            assertEquals(candidates, removed.word?.candidates)
+            compose.onNodeWithTag("word_status_NEW").performClick()
+            idle()
+            assertEquals(original.rows, core().view.vocabulary.rows)
+            assertEquals(305UL, core().view.vocabulary.matchingCount)
+            assertEquals(300UL, core().view.vocabulary.nextOffset)
+            assertEquals(candidates, core().view.vocabulary.word?.candidates)
+            compose.runOnUiThread { core().dispatch(Event.DismissVocabularyWord) }
+            idle()
             val nextTop =
                 compose
                     .onNodeWithTag("vocabulary_row_${next.id.value}")
@@ -357,7 +364,7 @@ class VocabularyProductionTest {
             )
             compose.runOnUiThread { core().dispatch(Event.LoadMoreVocabulary) }
             idle()
-            assertEquals(304, core().view.vocabulary.rows.size)
+            assertEquals(305, core().view.vocabulary.rows.size)
             assertNull(core().view.vocabulary.nextOffset)
         } finally {
             sql { db ->
@@ -414,14 +421,15 @@ class VocabularyProductionTest {
         val cat = core().view.vocabulary.rows.single { it.surface == "猫" }
         compose.onNodeWithTag("vocabulary_row_${cat.id.value}").performClick()
         idle()
-        // Vocabulary is global; ensure Learning is a transition, not a dismissal.
+        // Vocabulary is global across tests. Ensure Learning is a change.
         if (cat.status == VocabularyStatus.LEARNING) {
             compose.onNodeWithTag("word_status_KNOWN").performClick()
             idle()
-            compose.onNodeWithTag("vocabulary_row_${cat.id.value}").performClick()
-            idle()
         }
         compose.onNodeWithTag("word_status_LEARNING").performClick()
+        idle()
+        compose.onNodeWithTag("word_status_LEARNING").assertIsSelected()
+        androidx.test.espresso.Espresso.pressBack()
         idle()
         assertEquals(
             VocabularyStatus.LEARNING,
@@ -453,11 +461,10 @@ class VocabularyProductionTest {
         compose.onNodeWithTag("vocabulary_delete_selected").assertDoesNotExist()
         compose.onNodeWithTag("word_status_IGNORED").performClick()
         idle()
-        assertEquals(
-            VocabularyStatus.IGNORED,
-            core().view.vocabulary.rows.single { it.id == cat.id }.status,
-        )
-        compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+        assertEquals(VocabularyStatus.IGNORED, core().view.vocabulary.word?.row?.status)
+        compose.onNodeWithTag("reader_word_panel").assertExists()
+        androidx.test.espresso.Espresso.pressBack()
+        idle()
         assertNull(core().view.vocabulary.word)
         val after = statistics()
         assertEquals(before.reading.japaneseOccurrences, after.reading.japaneseOccurrences)
@@ -485,7 +492,7 @@ class VocabularyProductionTest {
     }
 
     @Test
-    fun wordSheetClosesAfterStatusFilterRemovalAndReopensAfterBookDeletion() {
+    fun wordSheetRemainsOpenAfterStatusFilterRemovalAndBookDeletion() {
         idle()
         library()
         compose.runOnUiThread {
@@ -521,7 +528,12 @@ class VocabularyProductionTest {
         compose.onNodeWithTag("word_status_${target.name}").performClick()
         idle()
         assertEquals(0UL, core().view.vocabulary.matchingCount)
-        compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+        assertEquals(target, core().view.vocabulary.word?.row?.status)
+        compose.onNodeWithTag("reader_word_panel").assertExists()
+        compose.onNodeWithTag("word_surface").assertTextEquals(row.surface)
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        idle()
         assertNull(core().view.vocabulary.word)
         library()
         compose.runOnUiThread { core().dispatch(Event.RequestDocumentDeletion(book)) }
@@ -546,10 +558,10 @@ class VocabularyProductionTest {
         idle()
         assertDictionaryEntries(compose)
         assertEquals(row.encounteredCount, core().view.vocabulary.word?.row?.encounteredCount)
-        assertEquals(target, core().view.vocabulary.word?.row?.status)
         compose.onNodeWithTag("word_status_${target.name}").performClick()
         idle()
-        assertNull(core().view.vocabulary.word)
+        compose.onNodeWithTag("reader_word_panel").assertExists()
+        assertEquals(target, core().view.vocabulary.word?.row?.status)
     }
 
     @Test

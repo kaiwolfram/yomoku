@@ -308,11 +308,13 @@ class AnkiEntrySessionTest {
                 .performScrollTo()
                 .performClick()
             compose.waitUntil(30_000) { launches.get() == 1 }
+            val settled = view().ankiEntries
             val queries = entryQueries.get()
-            fun assertDismissed() {
-                compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
-                assertNull(view().vocabulary.word)
+            val identity = view().vocabulary.word!!.selection
+            fun assertSettled() {
+                assertEquals(settled, view().ankiEntries)
                 assertEquals(queries, entryQueries.get())
+                assertEquals(identity, view().vocabulary.word!!.selection)
             }
             SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READWRITE).use {
                 sql ->
@@ -322,26 +324,22 @@ class AnkiEntrySessionTest {
                 try {
                     compose.onNodeWithTag("word_status_LEARNING").performScrollTo().performClick()
                     await { !it.storageBusy && it.vocabulary.wordStatusError != null }
-                    assertDismissed()
+                    assertSettled()
                     sql.execSQL("DROP TRIGGER fail_vocabulary_anki")
-                    compose.onNodeWithTag("vocabulary_word_status_retry").performClick()
+                    compose
+                        .onNodeWithTag("vocabulary_word_status_retry")
+                        .performScrollTo()
+                        .performClick()
                     await { !it.storageBusy && it.vocabulary.wordStatus == null }
-                    assertDismissed()
+                    assertSettled()
                 } finally {
                     sql.execSQL("DROP TRIGGER IF EXISTS fail_vocabulary_anki")
                 }
             }
-            send(Event.OpenVocabularyWord(row.id))
-            compose.waitUntil(60_000) {
-                view().ankiEntries.any {
-                    it.key == entry.key && it.phase is AnkiEntryPhase.Existing
-                }
-            }
-            val reopenedQueries = entryQueries.get()
             notes.remove("猫" to "ねこ")
             send(Event.CheckAnkiSetup(AnkiSetupRequest.REFRESH))
             await { it.ankiEntries.any { it.key == entry.key && it.phase == AnkiEntryPhase.Add } }
-            assertTrue(entryQueries.get() > reopenedQueries)
+            assertTrue(entryQueries.get() > queries)
             val oldSelection = entry.selection
             send(Event.DismissVocabularyWord)
             send(Event.OpenVocabularyWord(row.id))
@@ -365,7 +363,7 @@ class AnkiEntrySessionTest {
     }
 
     @Test
-    fun statusWritesDismissTheSheetWithoutRepeatingDelayedProviderQueries() {
+    fun statusWritesKeepSettledIconsAndDoNotRepeatDelayedProviderQueries() {
         val directory =
             File(instrumentation.targetContext.noBackupFilesDir, "anki-status-${System.nanoTime()}")
                 .apply { mkdirs() }
@@ -440,7 +438,6 @@ class AnkiEntrySessionTest {
                 assertEquals(settled, view().ankiEntries)
                 assertEquals(queries, entryQueries.get())
             }
-            assertSettled()
             SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READWRITE).use {
                 sql ->
                 // Framework SQLite and bundled Rust SQLite do not share in-process lock
@@ -473,43 +470,31 @@ class AnkiEntrySessionTest {
                     ready.get(20, TimeUnit.SECONDS)
                     compose.onNodeWithTag("word_status_LEARNING").performClick()
                     assertTrue(view().effectiveReaderStatus!!.pending)
-                    compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
-                    assertEquals(queries, entryQueries.get())
+                    compose.onNodeWithTag("word_status_KNOWN").assertIsNotEnabled()
+                    assertSettled()
                 } finally {
                     lock.outputStream.close()
                     if (!lock.waitFor(10, TimeUnit.SECONDS)) lock.destroyForcibly()
                 }
                 await { !it.storageBusy && it.effectiveReaderStatus?.pending == false }
-                assertEquals(queries, entryQueries.get())
-                compose.runOnUiThread { link.linkInteractionListener!!.onClick(link) }
-                compose.waitUntil(60_000) {
-                    val entries = view().ankiEntries
-                    entries.isNotEmpty() && entries.all { it.phase != AnkiEntryPhase.Checking }
-                }
-                val reopenedQueries = entryQueries.get()
                 compose.onNodeWithTag("word_status_LEARNING").assertIsSelected()
+                assertSettled()
                 sql.execSQL(
                     "CREATE TRIGGER fail_anki_status BEFORE INSERT ON vocabulary_status_events BEGIN SELECT RAISE(ABORT, 'test status'); END"
                 )
                 try {
                     compose.onNodeWithTag("word_status_KNOWN").performClick()
                     await { !it.storageBusy && it.effectiveReaderStatus?.error != null }
-                    compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
-                    compose.onNodeWithTag("effective_status_retry").assertIsEnabled()
+                    assertSettled()
+                    compose
+                        .onNodeWithTag("effective_status_retry")
+                        .performScrollTo()
+                        .assertIsEnabled()
                     sql.execSQL("DROP TRIGGER fail_anki_status")
                     compose.onNodeWithTag("effective_status_retry").performClick()
                     await { !it.storageBusy && it.effectiveReaderStatus?.pending == false }
-                    compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
-                    assertEquals(reopenedQueries, entryQueries.get())
-                    assertEquals(
-                        VocabularyStatus.KNOWN,
-                        view()
-                            .effectiveReaderTokens!!
-                            .tokens
-                            .first { it.surface == "猫" }
-                            .vocabulary!!
-                            .status,
-                    )
+                    compose.onNodeWithTag("word_status_KNOWN").performScrollTo().assertIsSelected()
+                    assertSettled()
                 } finally {
                     sql.execSQL("DROP TRIGGER IF EXISTS fail_anki_status")
                 }

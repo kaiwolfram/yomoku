@@ -355,15 +355,13 @@ class EffectiveReaderWordsTest {
         assertMarker(null)
         tap(1)
         assertMarker(1)
-        click("word_status_NEW")
+        androidx.test.espresso.Espresso.pressBack()
         compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
         assertMarker(1)
         tap(2)
         assertMarker(2)
         click("word_status_KNOWN")
-        assertTrue(events[events.lastIndex - 1] is Event.SetEffectiveReaderStatus)
-        assertEquals(Event.DismissReaderWord, events.last())
-        compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+        assertTrue(events.last() is Event.SetEffectiveReaderStatus)
         compose.runOnUiThread {
             frame.value =
                 frame.value.copy(
@@ -412,7 +410,7 @@ class EffectiveReaderWordsTest {
     fun typographyChangesRetainTheMarker() {
         show()
         tap(1)
-        click("word_status_NEW")
+        androidx.test.espresso.Espresso.pressBack()
         compose.runOnUiThread {
             frame.value =
                 frame.value.copy(
@@ -428,7 +426,7 @@ class EffectiveReaderWordsTest {
         val first = frame.value
         compose.setContent { YomokuTheme { YomokuApp(frame.value, owner.value, ::dispatch) } }
         tap(1)
-        click("word_status_NEW")
+        androidx.test.espresso.Espresso.pressBack()
         compose.runOnUiThread { frame.value = frame.value.copy(settingsOpen = true) }
         compose.onNodeWithTag("reader_text").assertDoesNotExist()
         compose.runOnUiThread { frame.value = frame.value.copy(settingsOpen = false) }
@@ -679,18 +677,16 @@ class EffectiveReaderWordsTest {
         compose.onNodeWithTag("word_no_match").assertExists()
         val selectedStatus = frame.value.effectiveReaderTokens!!.tokens.first().vocabulary!!.status
         compose.onNodeWithText("Close").assertDoesNotExist()
-        val beforeDismiss = events.size
+        val beforeSelection = events.size
         click("word_status_$selectedStatus")
-        compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
-        assertEquals(listOf(Event.DismissReaderWord), events.drop(beforeDismiss))
+        compose.onNodeWithTag("reader_word_panel").assertExists()
+        assertEquals(beforeSelection, events.size)
         for (status in VocabularyStatus.entries.filter { it != selectedStatus }) {
-            tap()
             val before = events.size
             click("word_status_$status")
-            compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
-            assertEquals(before + 2, events.size)
-            assertEquals(Event.DismissReaderWord, events.last())
-            val event = events[before] as Event.SetEffectiveReaderStatus
+            assertEquals(before + 1, events.size)
+            compose.onNodeWithTag("reader_word_panel").assertExists()
+            val event = events.last() as Event.SetEffectiveReaderStatus
             assertEquals(selection, event.selection)
             assertEquals(VocabularyId(Long.MAX_VALUE), event.vocabularyId)
             assertEquals(status, event.status)
