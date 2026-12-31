@@ -360,7 +360,8 @@ internal fun ReaderWordPanel(
                                         enabled = enabled && status != null,
                                         role = Role.RadioButton,
                                     ) {
-                                        if (selected) onClose() else onStatus(choice)
+                                        if (!selected) onStatus(choice)
+                                        onClose()
                                     }
                                     .testTag("word_status_$choice")
                                     .padding(horizontal = 2.dp, vertical = 12.dp),

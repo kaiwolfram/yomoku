@@ -361,7 +361,9 @@ class EffectiveReaderWordsTest {
         tap(2)
         assertMarker(2)
         click("word_status_KNOWN")
-        assertTrue(events.last() is Event.SetEffectiveReaderStatus)
+        assertTrue(events[events.lastIndex - 1] is Event.SetEffectiveReaderStatus)
+        assertEquals(Event.DismissReaderWord, events.last())
+        compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
         compose.runOnUiThread {
             frame.value =
                 frame.value.copy(
@@ -681,11 +683,14 @@ class EffectiveReaderWordsTest {
         click("word_status_$selectedStatus")
         compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
         assertEquals(listOf(Event.DismissReaderWord), events.drop(beforeDismiss))
-        tap()
         for (status in VocabularyStatus.entries.filter { it != selectedStatus }) {
+            tap()
+            val before = events.size
             click("word_status_$status")
-            compose.onNodeWithTag("reader_word_panel").assertExists()
-            val event = events.last() as Event.SetEffectiveReaderStatus
+            compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+            assertEquals(before + 2, events.size)
+            assertEquals(Event.DismissReaderWord, events.last())
+            val event = events[before] as Event.SetEffectiveReaderStatus
             assertEquals(selection, event.selection)
             assertEquals(VocabularyId(Long.MAX_VALUE), event.vocabularyId)
             assertEquals(status, event.status)

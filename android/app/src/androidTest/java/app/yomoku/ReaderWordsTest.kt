@@ -206,8 +206,6 @@ class ReaderWordsTest {
                     .vocabulary!!
                     .status,
             )
-            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-                .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
         }
     }
@@ -271,6 +269,8 @@ class ReaderWordsTest {
                 )) {
                 compose.onNodeWithTag("word_status_$status").performClick()
                 awaitWords()
+                compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+                tapSurface("猫")
                 assertCats(status)
                 assertEncounterProjection()
                 assertEquals(original, core().view.reader)
@@ -285,17 +285,18 @@ class ReaderWordsTest {
                 compose.waitUntil(30_000) {
                     !core().view.storageBusy && core().view.effectiveReaderStatus?.error != null
                 }
-                assertCats(VocabularyStatus.NEW)
-                assertEncounterProjection()
+                compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+                assertEquals(savedEncounters, count(db, encountersSql))
                 assertEquals(baseline + 5, count(db, eventsSql))
             } finally {
                 db.execSQL("DROP TRIGGER IF EXISTS fail_word_ui")
             }
             compose.waitForIdle()
             assertEquals(baseline + 5, count(db, eventsSql))
-            compose.onNodeWithTag("word_status_LEARNING").assertIsNotEnabled()
-            compose.onNodeWithTag("effective_status_retry").performScrollTo().performClick()
+            compose.onNodeWithTag("effective_status_retry").performClick()
             awaitWords()
+            compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+            tapSurface("猫")
             assertCats(VocabularyStatus.LEARNING)
             assertEncounterProjection()
             assertNull(core().view.effectiveReaderStatus?.error)

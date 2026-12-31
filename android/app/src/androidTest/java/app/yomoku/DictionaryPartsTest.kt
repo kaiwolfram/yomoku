@@ -74,30 +74,9 @@ class DictionaryPartsTest {
         await { it.ankiEntries.any { entry -> entry.phase is AnkiEntryPhase.Existing } }
     }
 
-    private fun checkStatusWrites(database: File, vocabulary: Boolean) {
-        fun lookup() =
-            if (vocabulary) core.view.vocabulary.word!!.lookup
-            else core.view.effectiveReaderWord!!.details!!.lookup
-        fun candidates() =
-            if (vocabulary) core.view.vocabulary.word!!.candidates
-            else core.view.effectiveReaderWord!!.details!!.candidates
+    private fun checkStatusWrites(database: File, reopen: () -> Unit) {
         fun pending() = core.view.dictionaryPartStatus != null
-        val selected = lookup()
-        val definitions = candidates()
         val reads = queries.get()
-        val child = selected.parts.indexOfFirst { it.primary }
-        fun assertRetained() {
-            assertEquals(selected.copy(part = lookup().part), lookup())
-            assertEquals(definitions, candidates())
-            assertEquals(reads, queries.get())
-            compose.onNodeWithTag("word_surface").assertTextEquals(selected.query.surface)
-            compose.onNodeWithTag("word_lookup_error").assertDoesNotExist()
-            if (pending()) {
-                compose.onNodeWithTag("word_sheet_back").assertIsEnabled()
-                if (child >= 0) compose.onNodeWithTag("dictionary_part_$child").assertIsNotEnabled()
-                compose.onNodeWithTag("word_status_FAMILIAR").assertIsNotEnabled()
-            }
-        }
         val lock =
             ProcessBuilder(
                     "/system/bin/app_process",
@@ -120,30 +99,18 @@ class DictionaryPartsTest {
                 }
                 .get(20, TimeUnit.SECONDS)
             compose.onNodeWithTag("word_status_LEARNING").performScrollTo()
-            val scroll =
-                compose
-                    .onNodeWithTag("word_sheet_scroll")
-                    .fetchSemanticsNode()
-                    .config[SemanticsProperties.VerticalScrollAxisRange]
-                    .value()
             compose.onNodeWithTag("word_status_LEARNING").performClick()
             assertTrue(pending())
-            assertRetained()
-            assertEquals(
-                scroll,
-                compose
-                    .onNodeWithTag("word_sheet_scroll")
-                    .fetchSemanticsNode()
-                    .config[SemanticsProperties.VerticalScrollAxisRange]
-                    .value(),
-            )
+            compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+            assertEquals(reads, queries.get())
         } finally {
             lock.outputStream.close()
             if (!lock.waitFor(10, TimeUnit.SECONDS)) lock.destroyForcibly()
         }
         await { !pending() }
+        assertEquals(reads, queries.get())
+        reopen()
         compose.onNodeWithTag("word_status_LEARNING").assertIsSelected()
-        assertRetained()
         SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
             sql.execSQL(
                 "CREATE TRIGGER fail_parts_status BEFORE INSERT ON vocabulary_status_events BEGIN SELECT RAISE(ABORT, 'test status'); END"
@@ -151,16 +118,14 @@ class DictionaryPartsTest {
             try {
                 click("word_status_KNOWN")
                 await { it.dictionaryPartStatus?.error != null }
-                assertRetained()
-                val pill = compose.onNodeWithTag("word_status_pill").getUnclippedBoundsInRoot()
-                val error =
-                    compose.onNodeWithTag("dictionary_part_status_error").getUnclippedBoundsInRoot()
-                assertEquals(pill.bottom.value + 12f, error.top.value, 1f)
+                compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+                compose.onNodeWithTag("dictionary_part_status_error").assertIsDisplayed()
                 sql.execSQL("DROP TRIGGER fail_parts_status")
-                click("dictionary_part_status_retry")
+                compose.onNodeWithTag("dictionary_part_status_retry").performClick()
                 await { !pending() }
+                compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+                reopen()
                 compose.onNodeWithTag("word_status_KNOWN").assertIsSelected()
-                assertRetained()
             } finally {
                 sql.execSQL("DROP TRIGGER IF EXISTS fail_parts_status")
             }
@@ -366,7 +331,10 @@ class DictionaryPartsTest {
                 it.ankiEntries.isNotEmpty() &&
                     it.ankiEntries.all { entry -> entry.phase != AnkiEntryPhase.Checking }
             }
-            checkStatusWrites(database, vocabulary = false)
+            checkStatusWrites(database) {
+                tapWord()
+                choose("公務員")
+            }
             assertEquals(
                 root.token.vocabulary,
                 core.view.effectiveReaderWord!!.details!!.token.vocabulary,
@@ -398,6 +366,11 @@ class DictionaryPartsTest {
             compose.onNodeWithTag("word_status_NEW").assertIsSelected()
             click("word_status_FAMILIAR")
             await { it.vocabulary.matchingCount == 3UL }
+            compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
+            click("vocabulary_row_${row.id.value}")
+            await { it.vocabulary.word?.candidates != null }
+            choose("公務員", vocabulary = true)
+            choose("公務", vocabulary = true)
             compose.onNodeWithTag("word_status_FAMILIAR").assertIsSelected()
             click("word_sheet_back")
             compose.onNodeWithTag("word_surface").assertTextEquals("公務員")

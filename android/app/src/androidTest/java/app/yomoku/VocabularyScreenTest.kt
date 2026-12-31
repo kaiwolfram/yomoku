@@ -680,7 +680,8 @@ class VocabularyScreenTest {
         compose.onNodeWithTag("vocabulary_delete_selected").assertDoesNotExist()
         val before = System.currentTimeMillis()
         compose.onNodeWithTag("word_status_LEARNING").performClick()
-        val command = (events.last() as Event.SetVocabularyWordStatus).value
+        assertEquals(Event.DismissVocabularyWord, events.last())
+        val command = (events[events.lastIndex - 1] as Event.SetVocabularyWordStatus).value
         assertEquals(row.id, command.id)
         assertEquals(VocabularyStatus.LEARNING, command.status)
         assertTrue(command.occurredAtUnixMs in before..System.currentTimeMillis())
@@ -690,23 +691,13 @@ class VocabularyScreenTest {
                 frame.value.copy(
                     vocabulary =
                         frame.value.vocabulary.copy(
+                            word = null,
                             wordStatus = command,
                             wordStatusError = DocumentError.UNAVAILABLE,
                         )
                 )
         }
-        compose.onNodeWithTag("word_status_KNOWN").assertIsNotEnabled()
-        compose.onNodeWithTag("vocabulary_word_status_retry").performClick()
-        assertEquals(Event.RetryVocabularyWordStatus, events.last())
-        compose.onNodeWithTag("vocabulary_word_status_cancel").performClick()
-        assertEquals(Event.CancelVocabularyWordStatus, events.last())
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-            .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        compose.waitForIdle()
-        assertEquals(Event.DismissVocabularyWord, events.last())
-        compose.runOnUiThread {
-            frame.value = frame.value.copy(vocabulary = frame.value.vocabulary.copy(word = null))
-        }
+        compose.onNodeWithTag("reader_word_panel").assertDoesNotExist()
         compose.onNodeWithTag("vocabulary_word_status_retry").performClick()
         assertEquals(Event.RetryVocabularyWordStatus, events.last())
         compose.onNodeWithTag("vocabulary_word_status_cancel").performClick()
