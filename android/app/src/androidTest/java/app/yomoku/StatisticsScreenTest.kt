@@ -334,6 +334,18 @@ class StatisticsScreenTest {
     }
 
     @Test
+    fun readingChartShowsTheClosingCountOnTheAxisWithoutALegend() {
+        render()
+        val title = compose.activity.getString(R.string.statistics_occurrences)
+        val count =
+            statisticsFixture().buckets.last().values.reading.japaneseOccurrences.formatWordCount()
+        val card = hasAnyAncestor(hasTestTag("statistics_card_OCCURRENCES"))
+        compose.onNode(card and hasText(title)).assertExists()
+        compose.onNode(card and hasText(count)).assertExists()
+        compose.onNodeWithText("$title: $count").assertDoesNotExist()
+    }
+
+    @Test
     fun averageIsShownOnlyForIntervalsSpanningAtLeastADay() {
         render()
         compose.onNodeWithText("Average words per day", substring = true).assertDoesNotExist()

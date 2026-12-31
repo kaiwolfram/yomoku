@@ -160,8 +160,6 @@ private fun StatisticsPlot(
     val title = stringResource(chart.title)
     val labels = chart.lines.map { stringResource(it) }
     val latestCounts = dataset.points.last().values
-    val latestTotal =
-        if (chart == StatisticsChart.STATUSES) latestCounts.sumOf { it.toDouble() } else 0.0
     val drawOrder =
         if (chart == StatisticsChart.STATUSES) {
             // Paint higher counts and earlier statuses last so they stay visible at overlaps.
@@ -232,59 +230,55 @@ private fun StatisticsPlot(
                 style = MaterialTheme.typography.labelSmall,
             )
         }
-        Column {
-            labels.forEachIndexed { index, label ->
-                val count = latestCounts[index]
-                val status =
-                    if (chart == StatisticsChart.STATUSES) VocabularyStatus.entries[index] else null
-                val visible = index in dataset.visibleLines
-                val legend =
-                    if (status != null) {
-                        val percent =
-                            if (latestTotal == 0.0) 0.0 else count.toDouble() / latestTotal * 100
+        if (chart == StatisticsChart.STATUSES) {
+            val latestTotal = latestCounts.sumOf { it.toDouble() }
+            Column {
+                labels.forEachIndexed { index, label ->
+                    val count = latestCounts[index]
+                    val status = VocabularyStatus.entries[index]
+                    val visible = index in dataset.visibleLines
+                    val percent =
+                        if (latestTotal == 0.0) 0.0 else count.toDouble() / latestTotal * 100
+                    val legend =
                         stringResource(
                             R.string.statistics_status_legend,
                             label,
                             count.formatWordCount(),
                             percent,
                         )
-                    } else "$label: ${count.formatWordCount()}"
-                val rowModifier =
-                    if (status == null) Modifier
-                    else
+                    Row(
                         Modifier.fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .testTag("statistics_status_${status.name}")
                             .toggleable(value = visible, role = Role.Checkbox) {
                                 onToggleStatus(status)
-                            }
-                Row(
-                    rowModifier,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Canvas(Modifier.size(24.dp, 16.dp)) {
-                        drawLine(
-                            if (visible) colors[index] else axis,
-                            Offset(0f, size.height / 2),
-                            Offset(size.width, size.height / 2),
-                            strokeWidth = 3.dp.toPx(),
+                            },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Canvas(Modifier.size(24.dp, 16.dp)) {
+                            drawLine(
+                                if (visible) colors[index] else axis,
+                                Offset(0f, size.height / 2),
+                                Offset(size.width, size.height / 2),
+                                strokeWidth = 3.dp.toPx(),
+                            )
+                        }
+                        Text(
+                            buildAnnotatedString {
+                                append(legend)
+                                if (!visible) {
+                                    val start = legend.indexOf(label)
+                                    addStyle(
+                                        SpanStyle(textDecoration = TextDecoration.LineThrough),
+                                        start,
+                                        start + label.length,
+                                    )
+                                }
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    Text(
-                        buildAnnotatedString {
-                            append(legend)
-                            if (status != null && !visible) {
-                                val start = legend.indexOf(label)
-                                addStyle(
-                                    SpanStyle(textDecoration = TextDecoration.LineThrough),
-                                    start,
-                                    start + label.length,
-                                )
-                            }
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
                 }
             }
         }
