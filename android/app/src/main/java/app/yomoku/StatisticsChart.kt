@@ -2,6 +2,7 @@ package app.yomoku
 
 import app.yomoku.shared.StatisticsBuckets
 import app.yomoku.shared.StatisticsGrouping
+import app.yomoku.shared.StatisticsTimeframe
 import app.yomoku.shared.StatisticsValues
 import app.yomoku.shared.VocabularyStatus
 import java.time.Instant
@@ -43,6 +44,7 @@ internal class StatisticsDataset(
     val points =
         listOf(StatisticsPoint(data.startUnixMs, chart.values(data.opening))) +
             data.buckets.map { StatisticsPoint(it.endExclusiveUnixMs, chart.values(it.values)) }
+    val dailyAverage = if (chart == StatisticsChart.OCCURRENCES) data.averageWordsPerDay() else null
     val visibleLines =
         when (chart) {
             StatisticsChart.OCCURRENCES -> listOf(0)
@@ -66,6 +68,21 @@ internal class StatisticsDataset(
         return if (maximum == minimum) 0.5f
         else (1.0 - (value - minimum).toDouble() / (maximum - minimum).toDouble()).toFloat()
     }
+}
+
+private const val DAY_MS = 86_400_000L
+
+private fun StatisticsBuckets.averageWordsPerDay(): ULong? {
+    val cutoff = endExclusiveUnixMs - 1
+    if (cutoff - startUnixMs < DAY_MS) return null
+    // Last 24h is a rolling day. Other ranges count all UTC dates, including idle days.
+    val days =
+        if (timeframe == StatisticsTimeframe.TODAY) 1UL
+        else (cutoff / DAY_MS - startUnixMs / DAY_MS + 1).toULong()
+    val words =
+        buckets.last().values.reading.japaneseOccurrences - opening.reading.japaneseOccurrences
+    // Round half up without adding to a potentially maximal lifetime count.
+    return words / days + if (words % days * 2UL >= days) 1UL else 0UL
 }
 
 internal fun statisticsDate(unixMs: Long): String =

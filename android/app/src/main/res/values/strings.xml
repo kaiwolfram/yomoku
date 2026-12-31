@@ -86,6 +86,7 @@
     <string name="clear_search">Clear</string>
     <string name="statistics_empty">No reading history yet.</string>
     <string name="statistics_occurrences">Japanese words read</string>
+    <string name="statistics_average">Average words per day: %1$s</string>
     <string name="statistics_statuses">Word statuses</string>
     <string name="statistics_status_legend">%1$s: %2$s (%3$.1f%%)</string>
     <string name="statistics_select_status">Select a status to show.</string>

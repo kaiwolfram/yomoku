@@ -32,6 +32,33 @@ class StatisticsDatasetTest {
     }
 
     @Test
+    fun dailyAverageUsesTheIntervalDeltaAndIncludesIdleAndPartialDates() {
+        val day = 86_400_000L
+        fun average(timeframe: StatisticsTimeframe, elapsed: Long, words: ULong): ULong? {
+            val fixture = statisticsFixture(timeframe)
+            val end = elapsed + 1
+            val opening =
+                fixture.opening.copy(reading = LifetimeReadingTotals(ULong.MAX_VALUE - words))
+            val closing = opening.copy(reading = LifetimeReadingTotals(ULong.MAX_VALUE))
+            val data =
+                fixture.copy(
+                    startUnixMs = 0,
+                    endExclusiveUnixMs = end,
+                    opening = opening,
+                    buckets = listOf(StatisticsBucket(0, end, closing)),
+                )
+            assertNull(StatisticsDataset(data, StatisticsChart.STATUSES).dailyAverage)
+            return StatisticsDataset(data, StatisticsChart.OCCURRENCES).dailyAverage
+        }
+        assertNull(average(StatisticsTimeframe.ALLTIME, day - 1, 23UL))
+        assertEquals(ULong.MAX_VALUE, average(StatisticsTimeframe.TODAY, day, ULong.MAX_VALUE))
+        assertEquals(3UL, average(StatisticsTimeframe.LASTWEEK, 6 * day + day / 2, 20UL))
+        assertEquals(0UL, average(StatisticsTimeframe.LASTMONTH, 31 * day, 0UL))
+        assertEquals(2UL, average(StatisticsTimeframe.ALLTIME, day, 3UL))
+        assertEquals(1UL, average(StatisticsTimeframe.LASTYEAR, 365 * day, 367UL))
+    }
+
+    @Test
     fun unsignedExtremesRemainExactAndSmallDistancesDoNotCollapse() {
         val fixture = statisticsFixture()
         val data =

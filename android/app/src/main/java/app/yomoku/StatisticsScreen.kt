@@ -122,6 +122,15 @@ internal fun StatisticsScreen(
                         StatisticsPlot(dataset, chart, startLabel, endLabel) { status ->
                             dispatch(Event.ToggleStatisticsStatus(status))
                         }
+                        dataset.dailyAverage?.let { average ->
+                            Text(
+                                stringResource(
+                                    R.string.statistics_average,
+                                    average.formatWordCount(),
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                     }
                 }
             }

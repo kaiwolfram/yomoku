@@ -334,6 +334,38 @@ class StatisticsScreenTest {
     }
 
     @Test
+    fun averageIsShownOnlyForIntervalsSpanningAtLeastADay() {
+        render()
+        compose.onNodeWithText("Average words per day", substring = true).assertDoesNotExist()
+        val fixture = statisticsFixture(StatisticsTimeframe.TODAY)
+        val end = fixture.startUnixMs + 86_400_001L
+        val data =
+            fixture.copy(
+                endExclusiveUnixMs = end,
+                buckets =
+                    listOf(
+                        fixture.buckets
+                            .last()
+                            .copy(startUnixMs = fixture.startUnixMs, endExclusiveUnixMs = end)
+                    ),
+            )
+        compose.runOnUiThread {
+            frame.value =
+                frame.value.copy(
+                    statistics =
+                        frame.value.statistics.copy(
+                            timeframe = data.timeframe,
+                            query = StatisticsQuery(data.timeframe, end - 1),
+                            data = data,
+                        )
+                )
+        }
+        val label = "Average words per day: ${15_000UL.formatWordCount()}"
+        compose.onNodeWithTag("statistics_scroll").performScrollToNode(hasText(label))
+        compose.onNodeWithText(label).assertIsDisplayed()
+    }
+
+    @Test
     fun wordStatusLegendShowsPercentagesOfTheClosingTotal() {
         val fixture = statisticsFixture()
         val lastBucket = fixture.buckets.last()
