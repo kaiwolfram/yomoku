@@ -85,6 +85,73 @@ class VocabularyProductionTest {
     }
 
     @Test
+    fun bookmarkedRequiresBothTheBookmarkAndAnySelectedStatusAcrossPages() {
+        idle()
+        val prefix = "栞-${System.nanoTime()}-"
+        sql { db ->
+            db.beginTransaction()
+            try {
+                fun add(suffix: String, status: String, bookmarked: Boolean) {
+                    val id = insert(db, prefix + suffix).value
+                    db.execSQL(
+                        "UPDATE vocabulary SET status = ?, bookmarked = ? WHERE id = ?",
+                        arrayOf<Any>(status, if (bookmarked) 1 else 0, id),
+                    )
+                    if (status != "new")
+                        db.execSQL(
+                            "INSERT INTO vocabulary_status_events(semantics_version,vocabulary_id,old_status,new_status,cause,occurred_at_unix_ms) VALUES(1,?,'new',?,'manual',2)",
+                            arrayOf<Any>(id, status),
+                        )
+                }
+                repeat(101) { add("a$it", "learning", true) }
+                add("aNew", "new", true)
+                add("aKnown", "known", true)
+                add("aOther", "learning", false)
+                add("b", "learning", true)
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+        try {
+            visit()
+            search(prefix + "a")
+            fun toggle(tag: String, count: ULong) {
+                compose.onNodeWithTag("vocabulary_$tag").performScrollTo().performClick()
+                idle()
+                assertEquals(count, core().view.vocabulary.matchingCount)
+                compose.onNodeWithTag("vocabulary_count").assertTextEquals("Matching words: $count")
+            }
+            toggle("bookmarked", 103UL)
+            toggle("status_LEARNING", 101UL)
+            val page = core().view.vocabulary
+            assertEquals(100UL, page.nextOffset)
+            compose.onNodeWithTag("vocabulary_scroll").performScrollToKey(page.rows.last().id.value)
+            idle()
+            val all = core().view.vocabulary
+            assertNull(all.nextOffset)
+            assertEquals(101, all.rows.size)
+            assertTrue(
+                all.rows.all {
+                    it.bookmarked &&
+                        it.status == VocabularyStatus.LEARNING &&
+                        it.surface.startsWith(prefix + "a")
+                }
+            )
+            compose.onNodeWithTag("vocabulary_scroll").performScrollToIndex(0)
+            toggle("status_KNOWN", 102UL)
+            toggle("bookmarked", 103UL)
+        } finally {
+            sql { db ->
+                db.execSQL(
+                    "DELETE FROM vocabulary WHERE surface >= ? AND surface < ?",
+                    arrayOf(prefix, prefix + "\uffff"),
+                )
+            }
+        }
+    }
+
+    @Test
     fun nativePagesUnloadedPrefixExplicitRetrySettingsAndRecreation() {
         idle()
         val prefix = "頁-${System.nanoTime()}-"
