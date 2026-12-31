@@ -1,13 +1,21 @@
 package app.yomoku
 
+import java.util.Locale
+
 internal fun verifySeenHistory() {
+    check(9_999UL.formatWordCount(Locale.US) == "9999")
+    check(10_000UL.formatWordCount(Locale.US) == "10,000")
+    check(12_345_678UL.formatWordCount(Locale.GERMANY) == "12.345.678")
+    check(ULong.MAX_VALUE.formatWordCount(Locale.US) == "18,446,744,073,709,551,615")
     val minute = 60_000L
     val hour = 60 * minute
     val day = 24 * hour
     val now = 1_800_000_000_000L
     check(seenHistory(0UL, null, now) == "Seen 0 times")
     check(seenHistory(1UL, null, now) == "Seen 1 time")
-    check(seenHistory(ULong.MAX_VALUE, null, now) == "Seen ${ULong.MAX_VALUE} times")
+    check(
+        seenHistory(ULong.MAX_VALUE, null, now) == "Seen ${ULong.MAX_VALUE.formatWordCount()} times"
+    )
     val thresholds =
         listOf(
             0L to "just now",

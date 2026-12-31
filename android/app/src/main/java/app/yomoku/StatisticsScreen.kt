@@ -165,7 +165,7 @@ private fun StatisticsPlot(
             ": " +
             dataset.visibleLines
                 .map { index ->
-                    "${labels[index]} ${dataset.points.first().values[index]} → ${latestCounts[index]}"
+                    "${labels[index]} ${dataset.points.first().values[index].formatWordCount()} → ${latestCounts[index].formatWordCount()}"
                 }
                 .joinToString(", ")
     val axis = MaterialTheme.colorScheme.outline
@@ -173,7 +173,10 @@ private fun StatisticsPlot(
         Modifier.fillMaxWidth().height(160.dp).testTag("statistics_chart_${chart.name}")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(dataset.maximum?.toString().orEmpty(), style = MaterialTheme.typography.labelSmall)
+        Text(
+            dataset.maximum?.formatWordCount().orEmpty(),
+            style = MaterialTheme.typography.labelSmall,
+        )
         if (drawOrder.isEmpty()) {
             Box(plotModifier, contentAlignment = Alignment.Center) {
                 Text(
@@ -207,7 +210,10 @@ private fun StatisticsPlot(
                 }
             }
         }
-        Text(dataset.minimum?.toString().orEmpty(), style = MaterialTheme.typography.labelSmall)
+        Text(
+            dataset.minimum?.formatWordCount().orEmpty(),
+            style = MaterialTheme.typography.labelSmall,
+        )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(startLabel, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
             Text(
@@ -230,10 +236,10 @@ private fun StatisticsPlot(
                         stringResource(
                             R.string.statistics_status_legend,
                             label,
-                            count.toString(),
+                            count.formatWordCount(),
                             percent,
                         )
-                    } else "$label: $count"
+                    } else "$label: ${count.formatWordCount()}"
                 val rowModifier =
                     if (status == null) Modifier
                     else

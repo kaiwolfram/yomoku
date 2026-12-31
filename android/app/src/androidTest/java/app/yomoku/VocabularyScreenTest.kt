@@ -306,8 +306,10 @@ class VocabularyScreenTest {
         render()
         compose
             .onNodeWithTag("vocabulary_count")
-            .assertTextEquals("Matching words: ${ULong.MAX_VALUE}")
-        compose.onNodeWithText("Seen ${ULong.MAX_VALUE} times").assertIsDisplayed()
+            .assertTextEquals("Matching words: ${ULong.MAX_VALUE.formatWordCount()}")
+        compose
+            .onNodeWithText("Seen ${ULong.MAX_VALUE.formatWordCount()} times")
+            .assertIsDisplayed()
         val prefix = " 食べ%_𠮷"
         compose.onNodeWithTag("vocabulary_search").performTextReplacement(prefix)
         assertEquals(prefix, (events.last() as Event.SetVocabularyQuery).value.prefix)
@@ -331,7 +333,7 @@ class VocabularyScreenTest {
         assertTrue(frame.value.vocabulary.query.statuses.isEmpty())
         compose
             .onNodeWithTag("vocabulary_count")
-            .assertTextEquals("Matching words: ${ULong.MAX_VALUE}")
+            .assertTextEquals("Matching words: ${ULong.MAX_VALUE.formatWordCount()}")
         compose.onNodeWithTag("vocabulary_row_1").assertExists()
         listOf(
                 VocabularySort.NEWEST,

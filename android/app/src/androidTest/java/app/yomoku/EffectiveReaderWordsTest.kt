@@ -673,7 +673,7 @@ class EffectiveReaderWordsTest {
         compose
             .onNodeWithTag("word_encountered")
             .performScrollTo()
-            .assertTextEquals("Seen ${ULong.MAX_VALUE} times")
+            .assertTextEquals("Seen ${ULong.MAX_VALUE.formatWordCount()} times")
         compose.onNodeWithTag("word_no_match").assertExists()
         val selectedStatus = frame.value.effectiveReaderTokens!!.tokens.first().vocabulary!!.status
         compose.onNodeWithText("Close").assertDoesNotExist()

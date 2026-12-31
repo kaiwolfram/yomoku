@@ -6,7 +6,7 @@ internal fun seenHistory(
     nowUnixMs: Long = System.currentTimeMillis(),
     seenEarlierOnPage: Boolean = false,
 ): String {
-    val seen = "Seen $count ${if (count == 1UL) "time" else "times"}"
+    val seen = "Seen ${count.formatWordCount()} ${if (count == 1UL) "time" else "times"}"
     if (seenEarlierOnPage) return "$seen · just now"
     if (lastSeenUnixMs == null) return seen
     val elapsed = if (nowUnixMs <= lastSeenUnixMs) 0L else nowUnixMs - lastSeenUnixMs

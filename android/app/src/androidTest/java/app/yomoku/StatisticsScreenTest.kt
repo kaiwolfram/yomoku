@@ -321,7 +321,7 @@ class StatisticsScreenTest {
                     ": " +
                     chart.lines
                         .mapIndexed { index, label ->
-                            "${compose.activity.getString(label)} ${chart.values(fixture.opening)[index]} → ${chart.values(fixture.buckets.last().values)[index]}"
+                            "${compose.activity.getString(label)} ${chart.values(fixture.opening)[index].formatWordCount()} → ${chart.values(fixture.buckets.last().values)[index].formatWordCount()}"
                         }
                         .joinToString(", ")
             compose

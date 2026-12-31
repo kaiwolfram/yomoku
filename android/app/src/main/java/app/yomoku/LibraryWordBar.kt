@@ -35,11 +35,11 @@ internal fun LibraryWordBar(counts: WordStatusCounts?, loading: Boolean, documen
             else ->
                 stringResource(
                     R.string.library_words_distribution,
-                    counts.new.toString(),
-                    counts.learning.toString(),
-                    counts.familiar.toString(),
-                    counts.known.toString(),
-                    counts.ignored.toString(),
+                    counts.new.formatWordCount(),
+                    counts.learning.formatWordCount(),
+                    counts.familiar.formatWordCount(),
+                    counts.known.formatWordCount(),
+                    counts.ignored.formatWordCount(),
                 )
         }
     val track = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant

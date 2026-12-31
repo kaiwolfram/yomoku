@@ -71,6 +71,7 @@ If a chosen library does not support a required capability or architecture in cu
 
 ### 3.2 Vocabulary model and dictionary panel
 
+- Group word counts of 10,000 or more using the device locale in Statistics (including chart descriptions), Vocabulary matching counts, encounter history and Library word distribution descriptions. Keep smaller counts ungrouped.
 - Reader and Vocabulary share history wording: **Seen 5 times · 3 weeks ago**, with **time** for one occurrence. If the exact written surface appears earlier on the current reader page, display **just now**. For a first or sole occurrence and in Vocabulary, use the latest saved completed reading of that surface, including rereads and deleted documents. Omit the separator and date when there is no history to display. Relative times round down through just now, minutes, hours, days, weeks (7 days), months (30 days), and years (365 days). Future dates display just now.
 
 - Five globally tracked statuses: **New**, **Learning**, **Familiar**, **Known**, **Ignored**.

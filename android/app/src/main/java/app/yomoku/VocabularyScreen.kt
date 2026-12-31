@@ -154,7 +154,7 @@ internal fun VocabularyScreen(
                     Text(
                         stringResource(
                             R.string.vocabulary_matches,
-                            displayed.matchingCount.toString(),
+                            displayed.matchingCount.formatWordCount(),
                         ),
                         modifier = Modifier.testTag("vocabulary_count"),
                     )
